@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -218,42 +219,47 @@ class MainActivity : Activity() {
     }
 
     // ---------- screens ----------
+    private fun field(hint: String, text: String, pin: Boolean = false, max: Int = 24): EditText = EditText(this).apply {
+        setText(text)
+        this.hint = hint
+        gravity = Gravity.CENTER
+        textSize = 18f
+        setTextColor(Color.WHITE)
+        setHintTextColor(0x88FFFFFF.toInt())
+        maxLines = 1
+        inputType = if (pin) (InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD) else InputType.TYPE_CLASS_TEXT
+        filters = arrayOf(InputFilter.LengthFilter(max))
+        background = rr(0x22FFFFFF, 18, 0x44FFFFFF)
+        setPadding(dp(16), dp(12), dp(16), dp(12))
+        layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }
+    }
+
     private fun showMenu() {
         stopEverything()
         inMenu = true
         window.decorView.systemUiVisibility = 0
-        val name = EditText(this).apply {
-            setText(store.name)
-            hint = "نام شما"
-            gravity = Gravity.CENTER
-            textSize = 20f
-            setTextColor(Color.WHITE)
-            setHintTextColor(0x88FFFFFF.toInt())
-            maxLines = 1
-            inputType = InputType.TYPE_CLASS_TEXT
-            filters = arrayOf(InputFilter.LengthFilter(16))
-            background = rr(0x22FFFFFF, 18, 0x44FFFFFF)
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) }
-        }
+        val name = field("نام شما", store.name, false, 16)
+        (name.layoutParams as LinearLayout.LayoutParams).topMargin = dp(18)
         fun nm(): String {
             val n = name.text.toString().trim().ifEmpty { "بازیکن" }
             store.name = n
             return n
         }
-        val title = label("هاکی روی میز", 38f, C_WHITE, bold = true, center = true)
+        val title = label("ایر هاکی بلوتوثی", 34f, C_WHITE, bold = true, center = true)
         title.setShadowLayer(dp(12).toFloat(), 0f, 0f, C_CYAN)
-        val sub = label("AIR HOCKEY", 13f, C_PINK, bold = true, center = true)
-        sub.letterSpacing = 0.45f
+        (title.layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
+        val sub = label("BLUETOOTH AIR HOCKEY", 12f, C_PINK, bold = true, center = true)
+        sub.letterSpacing = 0.35f
         setScreen(listOf(
-            label("🏒", 56f, C_WHITE, center = true),
             title,
             sub,
             row(chip("🪙", "${store.coins}", C_GOLD), chip("🏆", "${store.wins}", C_GREEN), chip("💔", "${store.losses}", C_RED)),
             name,
             card("🤖", "بازی با ربات", "سه سطح: آسان، متوسط، سخت", C_CYAN, C_BLUE) { robotSetup(nm()) },
             card("📲", "بازی دو نفره با بلوتوث", "بدون اینترنت، با بارکد یا لیست دستگاه", C_PINK, C_VIOLET) { btMenu(nm()) },
-            card("📊", "امتیازها و تاریخچه", "سکه‌ها و نتیجه بازی‌ها", C_AMBER, C_ORANGE) { nm(); showStats() }
+            card("🎨", "انتخاب میز", "${Tables.list.size} میز زیبا؛ فعلاً رایگان", C_GREEN, C_TEAL) { nm(); showTables() },
+            card("📊", "امتیازها و تاریخچه", "فقط بازی‌های بلوتوثی ثبت می‌شود", C_AMBER, C_ORANGE) { nm(); showStats() },
+            ghostButton("⚙️ تنظیمات مدیر") { nm(); adminEntry() }
         ))
     }
 
@@ -261,9 +267,10 @@ class MainActivity : Activity() {
         inMenu = false
         val v = ArrayList<View>()
         v.add(label("📊 امتیازها", 28f, C_WHITE, bold = true, center = true))
+        v.add(label("بازی با ربات در امتیازها ثبت نمی‌شود", 13f, C_MUTED, center = true))
         v.add(row(chip("🪙", "${store.coins}", C_GOLD), chip("🏆", "${store.wins}", C_GREEN), chip("💔", "${store.losses}", C_RED)))
         val h = store.history()
-        if (h.isEmpty()) v.add(label("هنوز بازی‌ای ثبت نشده", 15f, C_MUTED, center = true))
+        if (h.isEmpty()) v.add(label("هنوز بازی بلوتوثی‌ای ثبت نشده", 15f, C_MUTED, center = true))
         for (line in h) {
             val t = label(line, 13f, C_MUTED)
             t.background = rr(0x22FFFFFF, 14, 0x22FFFFFF)
@@ -273,6 +280,110 @@ class MainActivity : Activity() {
         }
         v.add(ghostButton("بازگشت") { showMenu() })
         setScreen(v)
+    }
+
+    private fun tableCard(i: Int): View {
+        val t = Tables.list[i]
+        val sel = store.table == i
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = rr(0x22FFFFFF, 20, if (sel) C_CYAN else 0x33FFFFFF)
+            setPadding(dp(12), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }
+        }
+        val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(104)).apply { marginEnd = dp(14) }
+            try {
+                this@MainActivity.assets.open("tables/t${i}_s.jpg").use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+            } catch (ex: Exception) { }
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(label(t.name, 18f, C_WHITE, bold = true))
+        col.addView(label(if (t.price == 0) "رایگان" else "${t.price} 🪙", 13f, C_MUTED))
+        box.addView(img)
+        box.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (sel) box.addView(label("✔", 24f, C_CYAN, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
+        })
+        press(box) {
+            store.table = i
+            showTables()
+        }
+        return box
+    }
+
+    private fun showTables() {
+        inMenu = false
+        val v = ArrayList<View>()
+        v.add(label("🎨 انتخاب میز", 28f, C_WHITE, bold = true, center = true))
+        v.add(label("همه‌ی میزها فعلاً رایگان‌اند", 14f, C_MUTED, center = true))
+        for (i in Tables.list.indices) v.add(tableCard(i))
+        v.add(ghostButton("بازگشت") { showMenu() })
+        setScreen(v)
+    }
+
+    // ---------- admin (PIN protected) ----------
+    private fun adminEntry() {
+        inMenu = false
+        if (!store.hasPin()) { adminSetPin(false); return }
+        val pin = field("رمز مدیر", "", true, 12)
+        setScreen(listOf(
+            label("⚙️ ورود مدیر", 26f, C_WHITE, bold = true, center = true),
+            label("فقط مدیر می‌تواند متن‌های برد و باخت را تغییر دهد.", 14f, C_MUTED, center = true),
+            pin,
+            card("🔓", "ورود", "", C_CYAN, C_BLUE) {
+                if (store.checkPin(pin.text.toString())) adminPanel() else toast("رمز اشتباه است")
+            },
+            ghostButton("بازگشت") { showMenu() }
+        ))
+    }
+
+    private fun adminSetPin(change: Boolean) {
+        inMenu = false
+        val a = field("رمز جدید (حداقل ۴ رقم)", "", true, 12)
+        val b = field("تکرار رمز", "", true, 12)
+        setScreen(listOf(
+            label(if (change) "🔑 تغییر رمز مدیر" else "🔑 ساخت رمز مدیر", 26f, C_WHITE, bold = true, center = true),
+            label("این رمز را فقط خودت بدان؛ بدون آن کسی به تنظیمات مدیر دسترسی ندارد.", 14f, C_MUTED, center = true),
+            a,
+            b,
+            card("✅", "ذخیره رمز", "", C_GREEN, C_TEAL) {
+                val x = a.text.toString()
+                if (x.length < 4) toast("رمز باید حداقل ۴ رقم باشد")
+                else if (x != b.text.toString()) toast("دو رمز یکسان نیستند")
+                else { store.setPin(x); toast("رمز ذخیره شد"); adminPanel() }
+            },
+            ghostButton("بازگشت") { showMenu() }
+        ))
+    }
+
+    private fun adminPanel() {
+        inMenu = false
+        val w = field("متن برد", store.winText)
+        val l = field("متن باخت", store.loseText)
+        setScreen(listOf(
+            label("⚙️ تنظیمات مدیر", 26f, C_WHITE, bold = true, center = true),
+            label("این متن‌ها به جای کلمه‌ی «برد» و «باخت» در پایان بازی و تاریخچه نمایش داده می‌شوند.", 14f, C_MUTED, center = true),
+            label("متن جایگزین «برد»", 14f, C_GREEN, bold = true),
+            w,
+            label("متن جایگزین «باخت»", 14f, C_RED, bold = true),
+            l,
+            card("💾", "ذخیره", "", C_GREEN, C_TEAL) {
+                store.winText = w.text.toString()
+                store.loseText = l.text.toString()
+                toast("ذخیره شد")
+            },
+            card("↩️", "بازگشت به متن‌های پیش‌فرض", "", C_AMBER, C_ORANGE) {
+                store.winText = ""
+                store.loseText = ""
+                adminPanel()
+            },
+            card("🔑", "تغییر رمز", "", C_VIOLET, C_BLUE) { adminSetPin(true) },
+            ghostButton("خروج") { showMenu() }
+        ))
     }
 
     private fun modeScreen(sub: String, back: () -> Unit, done: (Boolean, Int) -> Unit) {
@@ -602,8 +713,8 @@ class MainActivity : Activity() {
         inMenu = false
         link = l
         l?.startReader()
-        val gv = GameView(this, e, role, l, sfx, my, opp, l != null,
-            { won, ms, os, log -> store.addMatch(opp, won, ms, os, log, l != null, if (l == null) 0 else if (won) 5 else 1) },
+        val gv = GameView(this, e, role, l, sfx, my, opp, l != null, store.table, store.winText, store.loseText,
+            { won, ms, os, log -> if (l != null) store.addMatch(opp, won, ms, os, log, if (won) 5 else 1) },
             { endGame() })
         game = gv
         setContentView(gv)

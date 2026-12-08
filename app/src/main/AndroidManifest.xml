@@ -9,7 +9,7 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 
     <application
-        android:label="هاکی روی میز"
+        android:label="ایر هاکی بلوتوثی"
         android:icon="@drawable/ic_launcher"
         android:allowBackup="false"
         android:supportsRtl="true"
