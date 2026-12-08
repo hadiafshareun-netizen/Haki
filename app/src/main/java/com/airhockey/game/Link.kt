@@ -85,7 +85,7 @@ class Link(private val socket: BluetoothSocket) {
                         else -> throw IOException("bad packet")
                     }
                 }
-            } catch (_: Exception) {
+            } catch (ignored: Exception) {
             } finally {
                 closed = true
             }
@@ -101,13 +101,13 @@ class Link(private val socket: BluetoothSocket) {
             exec.execute {
                 try {
                     synchronized(outS) { outS.write(buf); outS.flush() }
-                } catch (_: Exception) {
+                } catch (ignored: Exception) {
                     closed = true
                 } finally {
                     pending.decrementAndGet()
                 }
             }
-        } catch (_: Exception) {
+        } catch (ignored: Exception) {
             pending.decrementAndGet(); return false
         }
         return true
@@ -136,9 +136,9 @@ class Link(private val socket: BluetoothSocket) {
         val wasClosed = closed
         closed = true
         Thread {
-            try { if (!wasClosed) synchronized(outS) { outS.write(5); outS.flush() } } catch (_: Exception) {}
-            try { socket.close() } catch (_: Exception) {}
-            try { exec.shutdownNow() } catch (_: Exception) {}
+            try { if (!wasClosed) synchronized(outS) { outS.write(5); outS.flush() } } catch (ignored: Exception) {}
+            try { socket.close() } catch (ignored: Exception) {}
+            try { exec.shutdownNow() } catch (ignored: Exception) {}
         }.start()
     }
 }

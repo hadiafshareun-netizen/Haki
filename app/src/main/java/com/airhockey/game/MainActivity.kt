@@ -200,7 +200,7 @@ class MainActivity : Activity() {
                 try {
                     startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                         .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
-                } catch (_: Exception) {}
+                } catch (ignored: Exception) {}
                 Thread {
                     var l: Link? = null
                     var opp = ""
@@ -208,10 +208,10 @@ class MainActivity : Activity() {
                         val ss = ad.listenUsingRfcommWithServiceRecord("AirHockey", APP_UUID)
                         server = ss
                         val s = ss.accept()
-                        try { ss.close() } catch (_: Exception) {}
+                        try { ss.close() } catch (ignored: Exception) {}
                         l = Link(s)
                         opp = l.hostHandshake(my, timed, secs)
-                    } catch (_: Exception) {
+                    } catch (ignored: Exception) {
                         l?.close(); l = null
                     }
                     val fl = l; val fo = opp
@@ -250,7 +250,7 @@ class MainActivity : Activity() {
             receiver = r
             if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, IntentFilter(BluetoothDevice.ACTION_FOUND), Context.RECEIVER_EXPORTED)
             else registerReceiver(r, IntentFilter(BluetoothDevice.ACTION_FOUND))
-            try { ad.startDiscovery() } catch (_: Exception) {}
+            try { ad.startDiscovery() } catch (ignored: Exception) {}
             setScreen(listOf(
                 tv("🔗 دستگاه میزبان را انتخاب کنید", 22f, ACC),
                 tv("اگر دستگاه در لیست نیست، چند ثانیه صبر کنید تا جستجو پیدایش کند.", 14f, Color.WHITE),
@@ -277,10 +277,10 @@ class MainActivity : Activity() {
                     s.connect()
                     l = Link(s)
                     info = l.guestHandshake(my)
-                } catch (_: Exception) {
-                    try { pendingSocket?.close() } catch (_: Exception) {}
+                } catch (ignored: Exception) {
+                    try { pendingSocket?.close() } catch (ignored: Exception) {}
                     l = null
-                    try { Thread.sleep(700) } catch (_: Exception) {}
+                    try { Thread.sleep(700) } catch (ignored: Exception) {}
                 }
             }
             val fl = l; val fi = info
@@ -295,17 +295,17 @@ class MainActivity : Activity() {
     }
 
     private fun stopDiscovery() {
-        try { adapter?.cancelDiscovery() } catch (_: Exception) {}
-        receiver?.let { try { unregisterReceiver(it) } catch (_: Exception) {} }
+        try { adapter?.cancelDiscovery() } catch (ignored: Exception) {}
+        receiver?.let { try { unregisterReceiver(it) } catch (ignored: Exception) {} }
         receiver = null
     }
 
     private fun stopEverything() {
         cancelled = true
         stopDiscovery()
-        try { server?.close() } catch (_: Exception) {}
+        try { server?.close() } catch (ignored: Exception) {}
         server = null
-        try { pendingSocket?.close() } catch (_: Exception) {}
+        try { pendingSocket?.close() } catch (ignored: Exception) {}
         pendingSocket = null
     }
 

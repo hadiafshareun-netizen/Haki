@@ -58,7 +58,7 @@ class GameView(
 
     override fun surfaceDestroyed(h: SurfaceHolder) {
         running = false
-        try { thread?.join(800) } catch (_: Exception) {}
+        try { thread?.join(800) } catch (ignored: Exception) {}
     }
 
     fun stop() { running = false }
@@ -85,12 +85,12 @@ class GameView(
             val dt = ((now - last) / 1e9f).coerceAtMost(0.05f)
             last = now
             step(dt)
-            val c = try { holder.lockCanvas() } catch (_: Exception) { null }
+            val c = try { holder.lockCanvas() } catch (ignored: Exception) { null }
             if (c != null) {
-                try { draw(c) } finally { try { holder.unlockCanvasAndPost(c) } catch (_: Exception) {} }
+                try { draw(c) } finally { try { holder.unlockCanvasAndPost(c) } catch (ignored: Exception) {} }
             }
             val spent = (System.nanoTime() - now) / 1_000_000
-            if (spent < 16) try { Thread.sleep(16 - spent) } catch (_: Exception) {}
+            if (spent < 16) try { Thread.sleep(16 - spent) } catch (ignored: Exception) {}
         }
     }
 

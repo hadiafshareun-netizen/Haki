@@ -28,7 +28,7 @@ class Sfx(ctx: Context) {
     private val vib: Vibrator? = try {
         if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(VibratorManager::class.java)?.defaultVibrator
         else ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-    } catch (_: Exception) { null }
+    } catch (ignored: Exception) { null }
 
     init {
         hitId = load(ctx, "hit", listOf(Triple(950f, 320f, 75)), 0.9f)
@@ -76,8 +76,8 @@ class Sfx(ctx: Context) {
             if (!v.hasVibrator()) return
             if (Build.VERSION.SDK_INT >= 26) v.vibrate(VibrationEffect.createWaveform(pattern, -1))
             else @Suppress("DEPRECATION") v.vibrate(pattern, -1)
-        } catch (_: Exception) {}
+        } catch (ignored: Exception) {}
     }
 
-    fun release() { try { pool.release() } catch (_: Exception) {} }
+    fun release() { try { pool.release() } catch (ignored: Exception) {} }
 }
