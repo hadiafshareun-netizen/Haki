@@ -87,7 +87,7 @@ class GameView(
             step(dt)
             val c = try { holder.lockCanvas() } catch (ignored: Exception) { null }
             if (c != null) {
-                try { draw(c) } finally { try { holder.unlockCanvasAndPost(c) } catch (ignored: Exception) {} }
+                try { drawGame(c) } finally { try { holder.unlockCanvasAndPost(c) } catch (ignored: Exception) {} }
             }
             val spent = (System.nanoTime() - now) / 1_000_000
             if (spent < 16) try { Thread.sleep(16 - spent) } catch (ignored: Exception) {}
@@ -156,7 +156,7 @@ class GameView(
         c.drawCircle(x - MR * 0.2f * scale, y - MR * 0.2f * scale, MR * 0.15f * scale, p)
     }
 
-    private fun draw(c: Canvas) {
+    private fun drawGame(c: Canvas) {
         val w = c.width.toFloat(); val h = c.height.toFloat()
         scale = min(w / FW, h * 0.88f / FH)
         ox = (w - FW * scale) / 2; oy = (h - FH * scale) / 2
