@@ -15,6 +15,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -23,32 +24,57 @@ import android.os.Looper
 import android.text.InputFilter
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @Suppress("DEPRECATION")
 @SuppressLint("MissingPermission")
 class MainActivity : Activity() {
-    private val BG = 0xFF0B1220.toInt()
-    private val ACC = 0xFF22D3EE.toInt()
+    private val C_WHITE = Color.WHITE
+    private val C_MUTED = 0xFFB6C2E2.toInt()
+    private val C_CYAN = 0xFF22D3EE.toInt()
+    private val C_BLUE = 0xFF2563EB.toInt()
+    private val C_PINK = 0xFFF472B6.toInt()
+    private val C_VIOLET = 0xFF7C3AED.toInt()
+    private val C_GREEN = 0xFF10B981.toInt()
+    private val C_TEAL = 0xFF0D9488.toInt()
+    private val C_AMBER = 0xFFF59E0B.toInt()
+    private val C_ORANGE = 0xFFEA580C.toInt()
+    private val C_RED = 0xFFEF4444.toInt()
+    private val C_ROSE = 0xFFBE123C.toInt()
+    private val C_GOLD = 0xFFFBBF24.toInt()
+    private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+    private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+    private class Opt(val icon: String, val title: String, val sub: String, val c1: Int, val c2: Int)
+
     private lateinit var store: Store
     private lateinit var sfx: Sfx
     private val ui = Handler(Looper.getMainLooper())
     private var game: GameView? = null
     private var link: Link? = null
-    private var server: BluetoothServerSocket? = null
+    private var servers: List<BluetoothServerSocket> = emptyList()
     private var pendingSocket: BluetoothSocket? = null
     private var adapter: BluetoothAdapter? = null
     private var pending: (() -> Unit)? = null
     private var receiver: BroadcastReceiver? = null
     @Volatile private var cancelled = false
+    private var scanToken = 0
     private var inMenu = true
 
     override fun onCreate(b: Bundle?) {
@@ -58,37 +84,137 @@ class MainActivity : Activity() {
         showMenu()
     }
 
-    // ---------- small UI helpers ----------
+    // ---------- UI building blocks ----------
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
-    private fun tv(text: String, size: Float, color: Int) = TextView(this).apply {
-        this.text = text; textSize = size; setTextColor(color); gravity = Gravity.CENTER
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { topMargin = dp(10); bottomMargin = dp(6) }
+    private fun rr(color: Int, r: Int = 16, stroke: Int = 0): GradientDrawable = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(r).toFloat()
+        if (stroke != 0) setStroke(dp(1), stroke)
     }
 
-    private fun btn(text: String, onClick: () -> Unit) = Button(this).apply {
-        this.text = text; textSize = 18f; setTextColor(Color.WHITE); isAllCaps = false
-        background = GradientDrawable().apply { setColor(0xFF1E3A5F.toInt()); cornerRadius = dp(14).toFloat() }
-        setPadding(dp(12), dp(14), dp(12), dp(14))
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            .apply { topMargin = dp(12) }
-        setOnClickListener { onClick() }
+    private fun gradBg(c1: Int, c2: Int, r: Int = 20): GradientDrawable =
+        GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(c1, c2)).apply { cornerRadius = dp(r).toFloat() }
+
+    private fun label(t: String, size: Float, color: Int, bold: Boolean = false, center: Boolean = false): TextView =
+        TextView(this).apply {
+            text = t
+            textSize = size
+            setTextColor(color)
+            if (bold) typeface = Typeface.DEFAULT_BOLD
+            if (center) gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
+
+    private fun press(v: View, onClick: () -> Unit) {
+        v.isClickable = true
+        v.setOnTouchListener { view, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(80).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+            }
+            false
+        }
+        v.setOnClickListener { onClick() }
+    }
+
+    private fun card(icon: String, title: String, sub: String, c1: Int, c2: Int, onClick: () -> Unit): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = gradBg(c1, c2, 22)
+            setPadding(dp(18), dp(16), dp(18), dp(16))
+            elevation = dp(6).toFloat()
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(14) }
+        }
+        val ic = TextView(this).apply {
+            text = icon
+            textSize = 34f
+            setPadding(0, 0, dp(14), 0)
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(label(title, 19f, C_WHITE, bold = true))
+        if (sub.isNotEmpty()) col.addView(label(sub, 13f, 0xCCFFFFFF.toInt()))
+        box.addView(ic)
+        box.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
+        press(box, onClick)
+        return box
+    }
+
+    private fun ghostButton(t: String, onClick: () -> Unit): View {
+        val v = label(t, 16f, C_CYAN, bold = true, center = true)
+        v.background = rr(0x11FFFFFF, 18, C_CYAN)
+        v.setPadding(dp(12), dp(13), dp(12), dp(13))
+        (v.layoutParams as LinearLayout.LayoutParams).topMargin = dp(20)
+        press(v, onClick)
+        return v
+    }
+
+    private fun chip(icon: String, value: String, c: Int): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = rr(0x22FFFFFF, 16, c)
+            setPadding(dp(8), dp(10), dp(8), dp(10))
+            layoutParams = LinearLayout.LayoutParams(0, WRAP, 1f).apply { setMargins(dp(4), 0, dp(4), 0) }
+        }
+        box.addView(label(icon, 22f, C_WHITE, center = true))
+        box.addView(label(value, 18f, c, bold = true, center = true))
+        return box
+    }
+
+    private fun row(vararg views: View): View {
+        val r = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) }
+        }
+        for (v in views) r.addView(v)
+        return r
     }
 
     private fun setScreen(views: List<View>) {
         val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-            setPadding(dp(24), dp(32), dp(24), dp(24)); layoutDirection = View.LAYOUT_DIRECTION_RTL
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(22), dp(48), dp(22), dp(28))
         }
-        views.forEach { col.addView(it) }
-        setContentView(ScrollView(this).apply { setBackgroundColor(BG); isFillViewport = true; addView(col) })
+        for (v in views) col.addView(v)
+        val sv = ScrollView(this).apply {
+            isFillViewport = true
+            addView(col)
+        }
+        val root = FrameLayout(this)
+        root.addView(FxBackground(this), FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
+        setContentView(root)
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
 
-    private fun choose(title: String, items: Array<String>, cb: (Int) -> Unit) {
-        AlertDialog.Builder(this).setTitle(title).setItems(items) { _, i -> cb(i) }.show()
+    private fun optionScreen(title: String, sub: String, opts: List<Opt>, back: (() -> Unit)?, pick: (Int) -> Unit) {
+        inMenu = false
+        val v = ArrayList<View>()
+        v.add(label(title, 28f, C_WHITE, bold = true, center = true))
+        if (sub.isNotEmpty()) v.add(label(sub, 15f, C_MUTED, center = true))
+        opts.forEachIndexed { i, o -> v.add(card(o.icon, o.title, o.sub, o.c1, o.c2) { pick(i) }) }
+        if (back != null) v.add(ghostButton("بازگشت", back))
+        setScreen(v)
+    }
+
+    private fun showWaiting(msg: String, extra: View? = null) {
+        inMenu = false
+        val v = ArrayList<View>()
+        v.add(label("📡", 46f, C_WHITE, center = true))
+        v.add(label(msg, 17f, C_WHITE, center = true).apply { setLineSpacing(0f, 1.25f) })
+        if (extra != null) v.add(extra)
+        v.add(ProgressBar(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply { topMargin = dp(14) }
+        })
+        v.add(ghostButton("انصراف") { showMenu() })
+        setScreen(v)
     }
 
     // ---------- screens ----------
@@ -97,62 +223,97 @@ class MainActivity : Activity() {
         inMenu = true
         window.decorView.systemUiVisibility = 0
         val name = EditText(this).apply {
-            setText(store.name); hint = "نام شما"; gravity = Gravity.CENTER; textSize = 20f
-            setTextColor(Color.WHITE); setHintTextColor(0x88FFFFFF.toInt()); maxLines = 1
+            setText(store.name)
+            hint = "نام شما"
+            gravity = Gravity.CENTER
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            setHintTextColor(0x88FFFFFF.toInt())
+            maxLines = 1
             inputType = InputType.TYPE_CLASS_TEXT
             filters = arrayOf(InputFilter.LengthFilter(16))
+            background = rr(0x22FFFFFF, 18, 0x44FFFFFF)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(18) }
         }
-        fun nm(): String { val n = name.text.toString().trim().ifEmpty { "بازیکن" }; store.name = n; return n }
+        fun nm(): String {
+            val n = name.text.toString().trim().ifEmpty { "بازیکن" }
+            store.name = n
+            return n
+        }
+        val title = label("هاکی روی میز", 38f, C_WHITE, bold = true, center = true)
+        title.setShadowLayer(dp(12).toFloat(), 0f, 0f, C_CYAN)
+        val sub = label("AIR HOCKEY", 13f, C_PINK, bold = true, center = true)
+        sub.letterSpacing = 0.45f
         setScreen(listOf(
-            tv("🏒 هاکی روی میز", 34f, ACC),
-            tv("🪙 ${store.coins} سکه   |   برد ${store.wins}   |   باخت ${store.losses}", 16f, Color.WHITE),
+            label("🏒", 56f, C_WHITE, center = true),
+            title,
+            sub,
+            row(chip("🪙", "${store.coins}", C_GOLD), chip("🏆", "${store.wins}", C_GREEN), chip("💔", "${store.losses}", C_RED)),
             name,
-            btn("🤖 بازی با ربات") { robotSetup(nm()) },
-            btn("📲 بازی دو نفره با بلوتوث") { btMenu(nm()) },
-            btn("📊 امتیازها و تاریخچه") { nm(); showStats() }
+            card("🤖", "بازی با ربات", "سه سطح: آسان، متوسط، سخت", C_CYAN, C_BLUE) { robotSetup(nm()) },
+            card("📲", "بازی دو نفره با بلوتوث", "بدون اینترنت، با بارکد یا لیست دستگاه", C_PINK, C_VIOLET) { btMenu(nm()) },
+            card("📊", "امتیازها و تاریخچه", "سکه‌ها و نتیجه بازی‌ها", C_AMBER, C_ORANGE) { nm(); showStats() }
         ))
     }
 
     private fun showStats() {
         inMenu = false
+        val v = ArrayList<View>()
+        v.add(label("📊 امتیازها", 28f, C_WHITE, bold = true, center = true))
+        v.add(row(chip("🪙", "${store.coins}", C_GOLD), chip("🏆", "${store.wins}", C_GREEN), chip("💔", "${store.losses}", C_RED)))
         val h = store.history()
-        setScreen(listOf(
-            tv("📊 امتیازها", 28f, ACC),
-            tv("🪙 ${store.coins} سکه\nبرد ${store.wins}   |   باخت ${store.losses}", 18f, Color.WHITE),
-            tv(if (h.isEmpty()) "هنوز بازی‌ای ثبت نشده" else h.joinToString("\n\n"), 14f, 0xFFCBD5E1.toInt()),
-            btn("بازگشت") { showMenu() }
-        ))
+        if (h.isEmpty()) v.add(label("هنوز بازی‌ای ثبت نشده", 15f, C_MUTED, center = true))
+        for (line in h) {
+            val t = label(line, 13f, C_MUTED)
+            t.background = rr(0x22FFFFFF, 14, 0x22FFFFFF)
+            t.setPadding(dp(14), dp(10), dp(14), dp(10))
+            (t.layoutParams as LinearLayout.LayoutParams).topMargin = dp(8)
+            v.add(t)
+        }
+        v.add(ghostButton("بازگشت") { showMenu() })
+        setScreen(v)
     }
 
-    private fun chooseMode(done: (Boolean, Int) -> Unit) {
-        choose("نوع بازی", arrayOf("سه ست ۱۳ امتیازی", "سه ست زمانی")) { i ->
+    private fun modeScreen(sub: String, back: () -> Unit, done: (Boolean, Int) -> Unit) {
+        optionScreen("نوع بازی", sub, listOf(
+            Opt("🏆", "سه ست ۱۳ امتیازی", "هر ست تا ۱۳ امتیاز؛ برنده دو ست", C_CYAN, C_BLUE),
+            Opt("⏱️", "سه ست زمانی", "زمان هر ست را انتخاب می‌کنید", C_PINK, C_VIOLET)
+        ), back) { i ->
             if (i == 0) done(false, 0)
-            else choose("زمان هر ست", arrayOf("۱ دقیقه", "۲ دقیقه", "۳ دقیقه", "۵ دقیقه")) { j ->
-                done(true, intArrayOf(60, 120, 180, 300)[j])
-            }
+            else optionScreen("زمان هر ست", "بعد از پایان زمان، امتیاز بیشتر برنده ست است", listOf(
+                Opt("⚡", "۱ دقیقه", "بازی سریع", C_GREEN, C_TEAL),
+                Opt("⏱️", "۲ دقیقه", "", C_CYAN, C_BLUE),
+                Opt("🕒", "۳ دقیقه", "", C_AMBER, C_ORANGE),
+                Opt("🐢", "۵ دقیقه", "بازی طولانی", C_PINK, C_VIOLET)
+            ), { modeScreen(sub, back, done) }) { j -> done(true, intArrayOf(60, 120, 180, 300)[j]) }
         }
     }
 
     private fun robotSetup(my: String) {
-        choose("سطح ربات", arrayOf("آسان", "متوسط", "سخت")) { lvl ->
-            chooseMode { timed, secs -> startGame(Engine(timed, secs, lvl), GameView.LOCAL, null, my, "ربات") }
+        optionScreen("سطح ربات", "حریفت را انتخاب کن", listOf(
+            Opt("😊", "آسان", "برای شروع و تمرین", C_GREEN, C_TEAL),
+            Opt("😎", "متوسط", "رقابتی و منصفانه", C_AMBER, C_ORANGE),
+            Opt("🔥", "سخت", "فقط برای حرفه‌ای‌ها", C_RED, C_ROSE)
+        ), { showMenu() }) { lvl ->
+            modeScreen("", { robotSetup(my) }) { timed, secs ->
+                startGame(Engine(timed, secs, lvl), GameView.LOCAL, null, my, "ربات")
+            }
         }
     }
 
     private fun btMenu(my: String) {
-        inMenu = false
-        setScreen(listOf(
-            tv("📲 بازی بلوتوثی", 28f, ACC),
-            tv("یک نفر «میزبان» می‌شود و نوع بازی و زمان را تعیین می‌کند؛ نفر دوم «پیوستن» را می‌زند.\nبرنده 5 سکه و بازنده 1 سکه می‌گیرد.", 15f, Color.WHITE),
-            btn("👑 میزبان (مدیر بازی)") { btHost(my) },
-            btn("🔗 پیوستن به بازی") { btJoin(my) },
-            btn("بازگشت") { showMenu() }
-        ))
-    }
-
-    private fun showWaiting(msg: String) {
-        inMenu = false
-        setScreen(listOf(tv(msg, 18f, Color.WHITE), ProgressBar(this), btn("انصراف") { showMenu() }))
+        optionScreen("بازی بلوتوثی", "برنده ۵ سکه، بازنده ۱ سکه 🪙", listOf(
+            Opt("👑", "میزبان (مدیر بازی)", "بارکد نمایش داده می‌شود؛ بعد از اتصال نوع بازی را انتخاب می‌کنی", C_CYAN, C_BLUE),
+            Opt("📷", "پیوستن با اسکن بارکد", "بارکد گوشی میزبان را اسکن کن", C_PINK, C_VIOLET),
+            Opt("🔎", "پیوستن از لیست دستگاه‌ها", "اگر اسکن بارکد نشد", C_AMBER, C_ORANGE)
+        ), { showMenu() }) { i ->
+            when (i) {
+                0 -> btHost(my)
+                1 -> btScan(my)
+                else -> btJoin(my)
+            }
+        }
     }
 
     // ---------- bluetooth ----------
@@ -191,40 +352,155 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun devOf(i: Intent): BluetoothDevice? =
+        if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        else i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+
+    private fun registerFound(r: BroadcastReceiver) {
+        receiver = r
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, IntentFilter(BluetoothDevice.ACTION_FOUND), Context.RECEIVER_EXPORTED)
+        else registerReceiver(r, IntentFilter(BluetoothDevice.ACTION_FOUND))
+    }
+
+    // host: shows QR, waits for a guest, then lets the host choose the game mode
     private fun btHost(my: String) {
-        chooseMode { timed, secs ->
-            withBt {
-                val ad = adapter ?: return@withBt
-                showWaiting("در انتظار اتصال بازیکن دوم…\n\nنام بلوتوث شما: ${ad.name}\nدر گوشی دوم «پیوستن به بازی» را بزنید.")
-                cancelled = false
+        withBt {
+            val ad = adapter ?: return@withBt
+            val session = UUID.randomUUID()
+            cancelled = false
+            val devName = ad.name ?: "Android"
+            val qr = makeQr("AHK1|$session|$devName")
+            val img = ImageView(this).apply {
+                if (qr != null) setImageBitmap(qr)
+                background = rr(0xFFFFFFFF.toInt(), 18)
+                setPadding(dp(10), dp(10), dp(10), dp(10))
+                layoutParams = LinearLayout.LayoutParams(dp(250), dp(250)).apply { topMargin = dp(16); bottomMargin = dp(6) }
+            }
+            showWaiting("در انتظار بازیکن دوم…\nدر گوشی دوم «پیوستن با اسکن بارکد» را بزنید و این بارکد را اسکن کنید.\n\nنام بلوتوث: $devName", img)
+            try {
+                startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
+            } catch (ex: Exception) { }
+            startAccept(ad, my, listOf(APP_UUID, session))
+        }
+    }
+
+    private fun startAccept(ad: BluetoothAdapter, my: String, uuids: List<UUID>) {
+        val list = ArrayList<BluetoothServerSocket>()
+        for (u in uuids) {
+            try { list.add(ad.listenUsingRfcommWithServiceRecord("AirHockey", u)) } catch (ex: Exception) { }
+        }
+        servers = list
+        if (list.isEmpty()) { toast("بلوتوث آماده نشد"); showMenu(); return }
+        val done = AtomicBoolean(false)
+        val failed = AtomicInteger(0)
+        for (ss in list) {
+            Thread {
+                var l: Link? = null
+                var opp = ""
+                var won = false
                 try {
-                    startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                        .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
-                } catch (ignored: Exception) {}
-                Thread {
-                    var l: Link? = null
-                    var opp = ""
-                    try {
-                        val ss = ad.listenUsingRfcommWithServiceRecord("AirHockey", APP_UUID)
-                        server = ss
-                        val s = ss.accept()
-                        try { ss.close() } catch (ignored: Exception) {}
+                    val s = ss.accept()
+                    if (done.compareAndSet(false, true)) {
+                        won = true
+                        for (o in list) { try { o.close() } catch (ex: Exception) { } }
                         l = Link(s)
-                        opp = l.hostHandshake(my, timed, secs)
-                    } catch (ignored: Exception) {
-                        l?.close(); l = null
+                        opp = l.hostHandshake(my)
+                    } else {
+                        try { s.close() } catch (ex: Exception) { }
                     }
-                    val fl = l; val fo = opp
+                } catch (ex: Exception) {
+                    l?.close()
+                    l = null
+                }
+                if (won) {
+                    val fl = l
+                    val fo = opp
                     ui.post {
-                        if (cancelled) { fl?.close() }
+                        if (cancelled) fl?.close()
                         else if (fl == null) { toast("اتصال برقرار نشد"); showMenu() }
-                        else startGame(Engine(timed, secs, -1), GameView.LOCAL, fl, my, fo)
+                        else showHostConfig(fl, my, fo)
                     }
-                }.start()
+                } else if (!done.get() && failed.incrementAndGet() >= list.size) {
+                    ui.post { if (!cancelled) { toast("اتصال برقرار نشد"); showMenu() } }
+                }
+            }.start()
+        }
+    }
+
+    private fun showHostConfig(l: Link, my: String, opp: String) {
+        link = l
+        modeScreen("✅ $opp وصل شد. نوع بازی را انتخاب کن", { showMenu() }) { timed, secs ->
+            showWaiting("در حال شروع بازی…")
+            Thread {
+                var ok = true
+                try { l.sendConfig(timed, secs) } catch (ex: Exception) { ok = false }
+                val fok = ok
+                ui.post {
+                    if (fok) startGame(Engine(timed, secs, -1), GameView.LOCAL, l, my, opp)
+                    else { toast("ارتباط قطع شد"); showMenu() }
+                }
+            }.start()
+        }
+    }
+
+    // guest: scan the host's QR code
+    private fun btScan(my: String) {
+        withBt {
+            try {
+                val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+                GmsBarcodeScanning.getClient(this, opts).startScan()
+                    .addOnSuccessListener { b -> handleQr(b.rawValue ?: "", my) }
+                    .addOnFailureListener { toast("اسکن انجام نشد. از «لیست دستگاه‌ها» استفاده کنید.") }
+            } catch (ex: Exception) {
+                toast("اسکنر در این گوشی در دسترس نیست. از «لیست دستگاه‌ها» استفاده کنید.")
             }
         }
     }
 
+    private fun parseUuid(s: String): UUID? = try { UUID.fromString(s) } catch (ex: Exception) { null }
+
+    private fun handleQr(raw: String, my: String) {
+        val parts = raw.split("|", limit = 3)
+        val uuid = if (parts.size == 3 && parts[0] == "AHK1") parseUuid(parts[1]) else null
+        if (uuid == null) { toast("این بارکد مربوط به بازی نیست"); return }
+        findAndConnect(parts[2], uuid, my)
+    }
+
+    private fun findAndConnect(hostName: String, uuid: UUID, my: String) {
+        val ad = adapter ?: return
+        stopDiscovery()
+        showWaiting("در حال جستجوی «$hostName» …\nمیزبان باید صفحه‌ی بارکد را باز نگه دارد.")
+        cancelled = false
+        val token = scanToken
+        val tried = AtomicBoolean(false)
+        fun tryDevice(d: BluetoothDevice) {
+            if (tried.compareAndSet(false, true)) {
+                stopDiscovery()
+                connectTo(d, my, uuid)
+            }
+        }
+        val known = ad.bondedDevices?.firstOrNull { it.name == hostName }
+        if (known != null) { tryDevice(known); return }
+        registerFound(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (i.action == BluetoothDevice.ACTION_FOUND) {
+                    val d = devOf(i) ?: return
+                    val n = i.getStringExtra(BluetoothDevice.EXTRA_NAME) ?: d.name
+                    if (n == hostName) tryDevice(d)
+                }
+            }
+        })
+        try { ad.startDiscovery() } catch (ex: Exception) { }
+        ui.postDelayed({
+            if (token == scanToken && !tried.get() && !cancelled) {
+                toast("میزبان پیدا نشد. مطمئن شو او بارکد را نمایش می‌دهد و بلوتوثش روشن است.")
+                showMenu()
+            }
+        }, 30000)
+    }
+
+    // guest: choose from the device list
     private fun btJoin(my: String) {
         withBt {
             val ad = adapter ?: return@withBt
@@ -233,80 +509,91 @@ class MainActivity : Activity() {
             val seen = LinkedHashMap<String, BluetoothDevice>()
             fun refresh() {
                 box.removeAllViews()
-                for ((addr, d) in seen) box.addView(btn("${d.name ?: "ناشناس"}\n$addr") { connectTo(d, my) })
+                for ((addr, d) in seen) {
+                    box.addView(card("📱", d.name ?: "ناشناس", addr, C_CYAN, C_BLUE) { connectTo(d, my, APP_UUID) })
+                }
             }
             ad.bondedDevices?.forEach { seen[it.address] = it }
             refresh()
-            val r = object : BroadcastReceiver() {
+            registerFound(object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
                     if (i.action == BluetoothDevice.ACTION_FOUND) {
-                        val d: BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
-                            i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                        else i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+                        val d = devOf(i)
                         if (d != null) { seen[d.address] = d; refresh() }
                     }
                 }
-            }
-            receiver = r
-            if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, IntentFilter(BluetoothDevice.ACTION_FOUND), Context.RECEIVER_EXPORTED)
-            else registerReceiver(r, IntentFilter(BluetoothDevice.ACTION_FOUND))
-            try { ad.startDiscovery() } catch (ignored: Exception) {}
+            })
+            try { ad.startDiscovery() } catch (ex: Exception) { }
             setScreen(listOf(
-                tv("🔗 دستگاه میزبان را انتخاب کنید", 22f, ACC),
-                tv("اگر دستگاه در لیست نیست، چند ثانیه صبر کنید تا جستجو پیدایش کند.", 14f, Color.WHITE),
+                label("🔎 دستگاه میزبان را انتخاب کنید", 22f, C_WHITE, bold = true, center = true),
+                label("اگر دستگاه در لیست نیست، چند ثانیه صبر کنید تا جستجو پیدایش کند.", 14f, C_MUTED, center = true),
                 box,
-                btn("بازگشت") { showMenu() }
+                ghostButton("بازگشت") { showMenu() }
             ))
         }
     }
 
-    private fun connectTo(d: BluetoothDevice, my: String) {
+    private fun connectTo(d: BluetoothDevice, my: String, uuid: UUID) {
         stopDiscovery()
         showWaiting("در حال اتصال به ${d.name ?: d.address} …\nاگر درخواست جفت‌شدن (Pairing) آمد، تأیید کنید.")
         cancelled = false
         Thread {
             var l: Link? = null
-            var info: Triple<String, Boolean, Int>? = null
+            var hostName = ""
             var attempt = 0
-            while (!cancelled && attempt < 3 && info == null) {
+            while (!cancelled && attempt < 3 && l == null) {
                 attempt++
                 try {
                     adapter?.cancelDiscovery()
-                    val s = d.createRfcommSocketToServiceRecord(APP_UUID)
+                    val s = d.createRfcommSocketToServiceRecord(uuid)
                     pendingSocket = s
                     s.connect()
-                    l = Link(s)
-                    info = l.guestHandshake(my)
-                } catch (ignored: Exception) {
-                    try { pendingSocket?.close() } catch (ignored: Exception) {}
-                    l = null
-                    try { Thread.sleep(700) } catch (ignored: Exception) {}
+                    val nl = Link(s)
+                    hostName = nl.guestHandshake(my)
+                    l = nl
+                } catch (ex: Exception) {
+                    try { pendingSocket?.close() } catch (e2: Exception) { }
+                    try { Thread.sleep(700) } catch (e2: Exception) { }
                 }
             }
-            val fl = l; val fi = info
+            val fl = l
+            val fh = hostName
+            if (fl == null) {
+                ui.post {
+                    if (!cancelled) {
+                        toast("اتصال برقرار نشد. مطمئن شوید گوشی مقابل «میزبان» شده و بلوتوث روشن است.")
+                        showMenu()
+                    }
+                }
+                return@Thread
+            }
+            ui.post { if (!cancelled) showWaiting("✅ به $fh وصل شدی\nمنتظر انتخاب نوع بازی توسط میزبان…") }
+            var cfg: Pair<Boolean, Int>? = null
+            try { cfg = fl.readConfig() } catch (ex: Exception) { }
+            val fc = cfg
             ui.post {
-                if (cancelled) { fl?.close() }
-                else if (fl == null || fi == null) {
-                    toast("اتصال برقرار نشد. مطمئن شوید گوشی مقابل «میزبان» شده و بلوتوث روشن است.")
-                    showMenu()
-                } else startGame(Engine(fi.second, fi.third, -2), GameView.GUEST, fl, my, fi.first)
+                if (cancelled) fl.close()
+                else if (fc == null) { fl.close(); toast("ارتباط با میزبان قطع شد"); showMenu() }
+                else startGame(Engine(fc.first, fc.second, -2), GameView.GUEST, fl, my, fh)
             }
         }.start()
     }
 
     private fun stopDiscovery() {
-        try { adapter?.cancelDiscovery() } catch (ignored: Exception) {}
-        receiver?.let { try { unregisterReceiver(it) } catch (ignored: Exception) {} }
+        try { adapter?.cancelDiscovery() } catch (ex: Exception) { }
+        receiver?.let { try { unregisterReceiver(it) } catch (ex: Exception) { } }
         receiver = null
     }
 
     private fun stopEverything() {
         cancelled = true
+        scanToken++
         stopDiscovery()
-        try { server?.close() } catch (ignored: Exception) {}
-        server = null
-        try { pendingSocket?.close() } catch (ignored: Exception) {}
+        for (s in servers) { try { s.close() } catch (ex: Exception) { } }
+        servers = emptyList()
+        try { pendingSocket?.close() } catch (ex: Exception) { }
         pendingSocket = null
+        if (game == null) { link?.close(); link = null }
     }
 
     // ---------- game ----------

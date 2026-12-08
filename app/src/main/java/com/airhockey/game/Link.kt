@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 val APP_UUID: UUID = UUID.fromString("7c1e2f4a-5b8d-4e3a-9a61-2f0d8c4b1e77")
 private const val MAGIC = 0x41484B59
-private const val VER = 1
+private const val VER = 2
 
 class Snap(
     val px: Float, val py: Float, val m0x: Float, val m0y: Float, val m1x: Float, val m1y: Float,
@@ -36,23 +36,32 @@ class Link(private val socket: BluetoothSocket) {
 
     private fun clean(s: String) = s.filter { !it.isISOControl() }.trim().take(16).ifEmpty { "بازیکن" }
 
-    fun hostHandshake(my: String, timed: Boolean, secs: Int): String {
+    fun hostHandshake(my: String): String {
         val o = DataOutputStream(outS)
-        o.writeByte(1); o.writeInt(MAGIC); o.writeByte(VER)
-        o.writeUTF(my); o.writeBoolean(timed); o.writeInt(secs); o.flush()
+        o.writeByte(1); o.writeInt(MAGIC); o.writeByte(VER); o.writeUTF(my); o.flush()
         if (inp.readUnsignedByte() != 2 || inp.readInt() != MAGIC) throw IOException("bad hello")
         return clean(inp.readUTF())
     }
 
-    fun guestHandshake(my: String): Triple<String, Boolean, Int> {
+    fun guestHandshake(my: String): String {
         if (inp.readUnsignedByte() != 1 || inp.readInt() != MAGIC || inp.readUnsignedByte() != VER) throw IOException("bad hello")
         val name = clean(inp.readUTF())
+        val o = DataOutputStream(outS)
+        o.writeByte(2); o.writeInt(MAGIC); o.writeUTF(my); o.flush()
+        return name
+    }
+
+    fun sendConfig(timed: Boolean, secs: Int) {
+        val o = DataOutputStream(outS)
+        o.writeByte(6); o.writeBoolean(timed); o.writeInt(secs); o.flush()
+    }
+
+    fun readConfig(): Pair<Boolean, Int> {
+        if (inp.readUnsignedByte() != 6) throw IOException("bad cfg")
         val timed = inp.readBoolean()
         val secs = inp.readInt()
         if (timed && secs !in 30..600) throw IOException("bad cfg")
-        val o = DataOutputStream(outS)
-        o.writeByte(2); o.writeInt(MAGIC); o.writeUTF(my); o.flush()
-        return Triple(name, timed, if (timed) secs else 0)
+        return Pair(timed, if (timed) secs else 0)
     }
 
     fun startReader() {
