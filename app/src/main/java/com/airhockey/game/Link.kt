@@ -12,12 +12,13 @@ import java.util.concurrent.atomic.AtomicInteger
 
 val APP_UUID: UUID = UUID.fromString("7c1e2f4a-5b8d-4e3a-9a61-2f0d8c4b1e77")
 private const val MAGIC = 0x41484B59
-private const val VER = 2
+private const val VER = 3
 
 class Snap(
     val px: Float, val py: Float, val m0x: Float, val m0y: Float, val m1x: Float, val m1y: Float,
     val pts0: Int, val pts1: Int, val sets0: Int, val sets1: Int, val setNo: Int,
-    val phase: Int, val lastScorer: Int, val setWinner: Int, val timeLeft: Float
+    val phase: Int, val lastScorer: Int, val setWinner: Int, val timeLeft: Float,
+    val pvx: Float, val pvy: Float, val m0vx: Float, val m0vy: Float
 )
 
 /** Bluetooth link. Every incoming value is validated/clamped before use. */
@@ -70,7 +71,7 @@ class Link(private val socket: BluetoothSocket) {
                 while (!closed) {
                     when (inp.readUnsignedByte()) {
                         3 -> {
-                            val f = FloatArray(6) { inp.readFloat() }
+                            val f = FloatArray(10) { inp.readFloat() }
                             val g = IntArray(8) { inp.readUnsignedByte() }
                             val tl = inp.readFloat()
                             val ev = inp.readUnsignedByte()
@@ -81,7 +82,8 @@ class Link(private val socket: BluetoothSocket) {
                                 cx(f[0]), cy(f[1]), cx(f[2]), cy(f[3]), cx(f[4]), cy(f[5]),
                                 g[0].coerceAtMost(99), g[1].coerceAtMost(99), g[2].coerceAtMost(2), g[3].coerceAtMost(2),
                                 g[4].coerceIn(1, 3), g[5].coerceIn(0, 3), g[6].coerceIn(0, 1), g[7].coerceIn(0, 1),
-                                tl.coerceIn(0f, 3600f)
+                                tl.coerceIn(0f, 3600f),
+                                f[6].coerceIn(-3000f, 3000f), f[7].coerceIn(-3000f, 3000f), f[8].coerceIn(-5000f, 5000f), f[9].coerceIn(-5000f, 5000f)
                             )
                             synchronized(lock) { evs = evs or ev }
                         }
@@ -123,9 +125,10 @@ class Link(private val socket: BluetoothSocket) {
     }
 
     fun sendState(e: Engine, ev: Int): Boolean {
-        val b = ByteBuffer.allocate(38)
+        val b = ByteBuffer.allocate(54)
         b.put(3)
         b.putFloat(e.px).putFloat(e.py).putFloat(e.m0x).putFloat(e.m0y).putFloat(e.m1x).putFloat(e.m1y)
+        b.putFloat(e.pvx).putFloat(e.pvy).putFloat(e.m0vx).putFloat(e.m0vy)
         b.put(e.pts[0].toByte()); b.put(e.pts[1].toByte())
         b.put(e.sets[0].toByte()); b.put(e.sets[1].toByte())
         b.put(e.setNo.toByte()); b.put(e.phase.toByte())

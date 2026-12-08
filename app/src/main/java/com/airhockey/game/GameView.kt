@@ -61,6 +61,11 @@ class GameView(
 
     // cached drawing resources (built once per screen size)
     private var lastS = 0f
+    private var lastSnap: Snap? = null
+    private var snapAt = 0L
+    private var lastSend = 0L
+    private var lastSec = -1
+    private var secText = ""
     private var tableSrc: Bitmap? = null
     private var tableBmp: Bitmap? = null
     private var puckBmp: Bitmap? = null
@@ -117,7 +122,7 @@ class GameView(
                 try { drawGame(c) } finally { try { holder.unlockCanvasAndPost(c) } catch (ignored: Exception) {} }
             }
             val spent = (System.nanoTime() - now) / 1_000_000
-            if (spent < 12) try { Thread.sleep(12 - spent) } catch (ignored: Exception) {}
+            if (Build.VERSION.SDK_INT < 26 && spent < 14) try { Thread.sleep(14 - spent) } catch (ignored: Exception) {}
         }
     }
 
@@ -127,14 +132,23 @@ class GameView(
             val ev = e.update(dt, tx, ty, l?.inX ?: Float.NaN, l?.inY ?: Float.NaN)
             handle(ev)
             if (l != null) {
-                val pend = e.evAccum
-                if (l.sendState(e, pend)) e.evAccum = e.evAccum and pend.inv()
+                val nowN = System.nanoTime()
+                if (nowN - lastSend >= 20_000_000L) {
+                    val pend = e.evAccum
+                    if (l.sendState(e, pend)) { e.evAccum = e.evAccum and pend.inv(); lastSend = nowN }
+                }
                 if (l.closed && e.phase != Engine.OVER) { lost(); return }
             }
         } else if (l != null) {
-            l.snap?.let { e.apply(it) }
+            val sn = l.snap
+            if (sn != null) {
+                if (sn !== lastSnap) { lastSnap = sn; snapAt = System.nanoTime() }
+                val age = min(0.12f, (System.nanoTime() - snapAt) / 1e9f)
+                e.apply(sn, age, dt)
+            }
             handle(l.takeEvents())
-            l.sendInput(tx, ty)
+            val nowN = System.nanoTime()
+            if (nowN - lastSend >= 20_000_000L) { lastSend = nowN; l.sendInput(tx, ty) }
             if (l.closed && e.phase != Engine.OVER) { lost(); return }
         }
         val ph = e.phase
@@ -345,7 +359,8 @@ class GameView(
         pill(c, myName, cx, h - max(14f, (h - tbot) * 0.32f), ts, 0xFF22D3EE.toInt(), e.sets[me])
         badge(c, "ست ${e.setNo} از 3", L + 14f * s, cy - 18f * s, ts * 0.7f, Paint.Align.LEFT)
         val t = e.timeLeft.toInt()
-        badge(c, if (e.timed) "%d:%02d".format(t / 60, t % 60) else "تا $PTS_WIN", R - 14f * s, cy - 18f * s, ts * 0.7f, Paint.Align.RIGHT)
+        if (t != lastSec) { lastSec = t; secText = "%d:%02d".format(t / 60, t % 60) }
+        badge(c, if (e.timed) secText else "تا $PTS_WIN", R - 14f * s, cy - 18f * s, ts * 0.7f, Paint.Align.RIGHT)
         p.textAlign = Paint.Align.CENTER
 
         val won = (if (e.sets[0] >= SETS_WIN) 0 else 1) == me

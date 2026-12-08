@@ -234,6 +234,8 @@ class MainActivity : Activity() {
         layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }
     }
 
+    private fun versionName(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (ex: Exception) { "" }
+
     private fun showMenu() {
         stopEverything()
         inMenu = true
@@ -259,7 +261,7 @@ class MainActivity : Activity() {
             card("📲", "بازی دو نفره با بلوتوث", "بدون اینترنت، با بارکد یا لیست دستگاه", C_PINK, C_VIOLET) { btMenu(nm()) },
             card("🎨", "انتخاب میز", "${Tables.list.size} میز زیبا؛ فعلاً رایگان", C_GREEN, C_TEAL) { nm(); showTables() },
             card("📊", "امتیازها و تاریخچه", "فقط بازی‌های بلوتوثی ثبت می‌شود", C_AMBER, C_ORANGE) { nm(); showStats() },
-            ghostButton("⚙️ تنظیمات مدیر") { nm(); adminEntry() }
+            label("نسخه ${versionName()}", 12f, C_MUTED, center = true).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(18) }
         ))
     }
 
@@ -323,67 +325,6 @@ class MainActivity : Activity() {
         for (i in Tables.list.indices) v.add(tableCard(i))
         v.add(ghostButton("بازگشت") { showMenu() })
         setScreen(v)
-    }
-
-    // ---------- admin (PIN protected) ----------
-    private fun adminEntry() {
-        inMenu = false
-        if (!store.hasPin()) { adminSetPin(false); return }
-        val pin = field("رمز مدیر", "", true, 12)
-        setScreen(listOf(
-            label("⚙️ ورود مدیر", 26f, C_WHITE, bold = true, center = true),
-            label("فقط مدیر می‌تواند متن‌های برد و باخت را تغییر دهد.", 14f, C_MUTED, center = true),
-            pin,
-            card("🔓", "ورود", "", C_CYAN, C_BLUE) {
-                if (store.checkPin(pin.text.toString())) adminPanel() else toast("رمز اشتباه است")
-            },
-            ghostButton("بازگشت") { showMenu() }
-        ))
-    }
-
-    private fun adminSetPin(change: Boolean) {
-        inMenu = false
-        val a = field("رمز جدید (حداقل ۴ رقم)", "", true, 12)
-        val b = field("تکرار رمز", "", true, 12)
-        setScreen(listOf(
-            label(if (change) "🔑 تغییر رمز مدیر" else "🔑 ساخت رمز مدیر", 26f, C_WHITE, bold = true, center = true),
-            label("این رمز را فقط خودت بدان؛ بدون آن کسی به تنظیمات مدیر دسترسی ندارد.", 14f, C_MUTED, center = true),
-            a,
-            b,
-            card("✅", "ذخیره رمز", "", C_GREEN, C_TEAL) {
-                val x = a.text.toString()
-                if (x.length < 4) toast("رمز باید حداقل ۴ رقم باشد")
-                else if (x != b.text.toString()) toast("دو رمز یکسان نیستند")
-                else { store.setPin(x); toast("رمز ذخیره شد"); adminPanel() }
-            },
-            ghostButton("بازگشت") { showMenu() }
-        ))
-    }
-
-    private fun adminPanel() {
-        inMenu = false
-        val w = field("متن برد", store.winText)
-        val l = field("متن باخت", store.loseText)
-        setScreen(listOf(
-            label("⚙️ تنظیمات مدیر", 26f, C_WHITE, bold = true, center = true),
-            label("این متن‌ها به جای کلمه‌ی «برد» و «باخت» در پایان بازی و تاریخچه نمایش داده می‌شوند.", 14f, C_MUTED, center = true),
-            label("متن جایگزین «برد»", 14f, C_GREEN, bold = true),
-            w,
-            label("متن جایگزین «باخت»", 14f, C_RED, bold = true),
-            l,
-            card("💾", "ذخیره", "", C_GREEN, C_TEAL) {
-                store.winText = w.text.toString()
-                store.loseText = l.text.toString()
-                toast("ذخیره شد")
-            },
-            card("↩️", "بازگشت به متن‌های پیش‌فرض", "", C_AMBER, C_ORANGE) {
-                store.winText = ""
-                store.loseText = ""
-                adminPanel()
-            },
-            card("🔑", "تغییر رمز", "", C_VIOLET, C_BLUE) { adminSetPin(true) },
-            ghostButton("خروج") { showMenu() }
-        ))
     }
 
     private fun modeScreen(sub: String, back: () -> Unit, done: (Boolean, Int) -> Unit) {

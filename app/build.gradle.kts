@@ -5,6 +5,7 @@ plugins {
 
 // versionCode increases on every GitHub build -> new APK installs over the old one (no uninstall)
 val vc = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val appBase = System.getenv("APP_BASE") ?: "1.3"
 val ksPass = System.getenv("KS_PASS") ?: "airhockey-ks-2026"
 
 android {
@@ -15,7 +16,7 @@ android {
         minSdk = 23
         targetSdk = 34
         versionCode = vc
-        versionName = "1.0.$vc"
+        versionName = "$appBase.$vc"
     }
     signingConfigs {
         create("release") {

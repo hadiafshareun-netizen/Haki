@@ -1,15 +1,16 @@
 package com.airhockey.game
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
 const val FW = 600f
-const val FH = 1000f
-const val PR = 24f
-const val MR = 50f
-const val GOAL_W = 210f
+const val FH = 1100f
+const val PR = 26f
+const val MR = 54f
+const val GOAL_W = 220f
 const val EV_HIT = 1
 const val EV_WALL = 2
 const val EV_GOAL0 = 4
@@ -213,11 +214,12 @@ class Engine(val timed: Boolean, val setSeconds: Int, val aiLevel: Int) {
         }
     }
 
-    /** guest side: copy host state (with light smoothing) */
-    fun apply(s: Snap) {
-        fun sm(c: Float, t: Float) = if (abs(t - c) > 160f) t else c + (t - c) * 0.55f
-        px = sm(px, s.px); py = sm(py, s.py)
-        m0x = sm(m0x, s.m0x); m0y = sm(m0y, s.m0y)
+    /** guest side: follow host state with prediction + smoothing (independent of packet rate) */
+    fun apply(s: Snap, age: Float, dt: Float) {
+        val k = 1f - exp(-dt * 22f)
+        fun sm(c: Float, t: Float) = if (abs(t - c) > 160f) t else c + (t - c) * k
+        px = sm(px, s.px + s.pvx * age); py = sm(py, s.py + s.pvy * age)
+        m0x = sm(m0x, s.m0x + s.m0vx * age); m0y = sm(m0y, s.m0y + s.m0vy * age)
         m1x = s.m1x; m1y = s.m1y
         pts[0] = s.pts0; pts[1] = s.pts1
         sets[0] = s.sets0; sets[1] = s.sets1
