@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Typeface
@@ -39,6 +40,8 @@ import android.widget.Toast
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -80,9 +83,35 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
+        if (!certOk()) {
+            toast("این نسخه رسمی نیست؛ برنامه را از منبع اصلی نصب کن")
+            finish()
+            return
+        }
         store = Store(this)
         sfx = Sfx(this)
         showMenu()
+        if (store.tampered) toast("اطلاعات امتیاز از بیرون دستکاری شده بود و صفر شد")
+    }
+
+    /** the APK must be signed with our own key (blocks re-packaged / modified copies) */
+    private fun certOk(): Boolean {
+        val expected = BuildConfig.CERT_SHA256
+        if (expected.isEmpty()) return true
+        return try {
+            val sigs: Array<Signature>? = if (Build.VERSION.SDK_INT >= 28) {
+                val si = packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo
+                if (si == null) null else if (si.hasMultipleSigners()) si.apkContentsSigners else si.signingCertificateHistory
+            } else {
+                packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures
+            }
+            if (sigs == null || sigs.isEmpty()) false
+            else sigs.any { sg ->
+                MessageDigest.getInstance("SHA-256").digest(sg.toByteArray()).joinToString("") { b -> "%02x".format(b) } == expected
+            }
+        } catch (ex: Exception) {
+            true
+        }
     }
 
     // ---------- UI building blocks ----------
@@ -188,6 +217,7 @@ class MainActivity : Activity() {
             addView(col)
         }
         val root = FrameLayout(this)
+        root.filterTouchesWhenObscured = true
         root.addView(FxBackground(this), FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(sv, FrameLayout.LayoutParams(MATCH, MATCH))
         setContentView(root)
@@ -260,6 +290,7 @@ class MainActivity : Activity() {
             card("🤖", "بازی با ربات", "سه سطح: آسان، متوسط، سخت", C_CYAN, C_BLUE) { robotSetup(nm()) },
             card("📲", "بازی دو نفره با بلوتوث", "بدون اینترنت، با بارکد یا لیست دستگاه", C_PINK, C_VIOLET) { btMenu(nm()) },
             card("🎨", "انتخاب میز", "${Tables.list.size} میز زیبا؛ فعلاً رایگان", C_GREEN, C_TEAL) { nm(); showTables() },
+            card("🥏", "انتخاب دسته", "${Skins.list.size} دسته‌ی شماره‌دار؛ فعلاً رایگان", C_VIOLET, C_BLUE) { nm(); showSkins() },
             card("📊", "امتیازها و تاریخچه", "فقط بازی‌های بلوتوثی ثبت می‌شود", C_AMBER, C_ORANGE) { nm(); showStats() },
             label("نسخه ${versionName()}", 12f, C_MUTED, center = true).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(18) }
         ))
@@ -327,6 +358,47 @@ class MainActivity : Activity() {
         setScreen(v)
     }
 
+    private fun skinCard(i: Int): View {
+        val t = Skins.list[i]
+        val sel = store.skin == i
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = rr(0x22FFFFFF, 20, if (sel) C_CYAN else 0x33FFFFFF)
+            setPadding(dp(12), dp(10), dp(14), dp(10))
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
+        }
+        val img = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginEnd = dp(14) }
+            try {
+                this@MainActivity.assets.open("mallets/m$i.png").use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+            } catch (ex: Exception) { }
+        }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(label(t.name, 16f, C_WHITE, bold = true))
+        col.addView(label(if (t.price == 0) "رایگان" else "${t.price} 🪙", 13f, C_MUTED))
+        box.addView(img)
+        box.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
+        if (sel) box.addView(label("✔", 24f, C_CYAN, bold = true).apply { layoutParams = LinearLayout.LayoutParams(WRAP, WRAP) })
+        press(box) {
+            store.skin = i
+            showSkins()
+        }
+        return box
+    }
+
+    private fun showSkins() {
+        inMenu = false
+        val v = ArrayList<View>()
+        v.add(label("🥏 انتخاب دسته", 28f, C_WHITE, bold = true, center = true))
+        v.add(label("همه‌ی دسته‌ها فعلاً رایگان‌اند", 14f, C_MUTED, center = true))
+        for (i in Skins.list.indices) v.add(skinCard(i))
+        v.add(ghostButton("بازگشت") { showMenu() })
+        setScreen(v)
+    }
+
     private fun modeScreen(sub: String, back: () -> Unit, done: (Boolean, Int) -> Unit) {
         optionScreen("نوع بازی", sub, listOf(
             Opt("🏆", "سه ست ۱۳ امتیازی", "هر ست تا ۱۳ امتیاز؛ برنده دو ست", C_CYAN, C_BLUE),
@@ -349,7 +421,8 @@ class MainActivity : Activity() {
             Opt("🔥", "سخت", "فقط برای حرفه‌ای‌ها", C_RED, C_ROSE)
         ), { showMenu() }) { lvl ->
             modeScreen("", { robotSetup(my) }) { timed, secs ->
-                startGame(Engine(timed, secs, lvl), GameView.LOCAL, null, my, "ربات")
+                val os = (0 until Skins.list.size).filter { it != store.skin }.random()
+                startGame(Engine(timed, secs, lvl), GameView.LOCAL, null, my, "ربات", os)
             }
         }
     }
@@ -419,68 +492,87 @@ class MainActivity : Activity() {
         withBt {
             val ad = adapter ?: return@withBt
             val session = UUID.randomUUID()
+            val code = (100000 + SecureRandom().nextInt(900000)).toString()
             cancelled = false
             val devName = ad.name ?: "Android"
-            val qr = makeQr("AHK1|$session|$devName")
+            val qr = makeQr("AHK2|$session|$code|$devName")
             val img = ImageView(this).apply {
                 if (qr != null) setImageBitmap(qr)
                 background = rr(0xFFFFFFFF.toInt(), 18)
                 setPadding(dp(10), dp(10), dp(10), dp(10))
-                layoutParams = LinearLayout.LayoutParams(dp(250), dp(250)).apply { topMargin = dp(16); bottomMargin = dp(6) }
+                layoutParams = LinearLayout.LayoutParams(dp(250), dp(250)).apply { topMargin = dp(16); bottomMargin = dp(8) }
             }
-            showWaiting("در انتظار بازیکن دوم…\nدر گوشی دوم «پیوستن با اسکن بارکد» را بزنید و این بارکد را اسکن کنید.\n\nنام بلوتوث: $devName", img)
+            val extra = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+            }
+            extra.addView(img)
+            extra.addView(label("کد اتصال: $code", 28f, C_GOLD, bold = true, center = true))
+            showWaiting("در انتظار بازیکن دوم…\nگوشی دوم «پیوستن با اسکن بارکد» را بزند، یا از لیست دستگاه‌ها وصل شود و این کد را وارد کند.\n\nنام بلوتوث: $devName", extra)
             try {
                 startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
                     .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
             } catch (ex: Exception) { }
-            startAccept(ad, my, listOf(APP_UUID, session))
+            startAccept(ad, my, listOf(APP_UUID, session), code)
         }
     }
 
-    private fun startAccept(ad: BluetoothAdapter, my: String, uuids: List<UUID>) {
+    private fun startAccept(ad: BluetoothAdapter, my: String, uuids: List<UUID>, code: String) {
         val list = ArrayList<BluetoothServerSocket>()
         for (u in uuids) {
             try { list.add(ad.listenUsingRfcommWithServiceRecord("AirHockey", u)) } catch (ex: Exception) { }
         }
         servers = list
         if (list.isEmpty()) { toast("بلوتوث آماده نشد"); showMenu(); return }
+        val mySkin = store.skin
         val done = AtomicBoolean(false)
-        val failed = AtomicInteger(0)
+        val bad = AtomicInteger(0)
+        val ended = AtomicInteger(0)
         for (ss in list) {
             Thread {
                 var l: Link? = null
                 var opp = ""
-                var won = false
+                var oppSkin = 0
                 try {
-                    val s = ss.accept()
-                    if (done.compareAndSet(false, true)) {
-                        won = true
-                        for (o in list) { try { o.close() } catch (ex: Exception) { } }
-                        l = Link(s)
-                        opp = l.hostHandshake(my)
-                    } else {
-                        try { s.close() } catch (ex: Exception) { }
+                    while (!done.get() && bad.get() < 5) {
+                        val s = ss.accept()
+                        val nl = Link(s)
+                        nl.watchdog(8000)
+                        try {
+                            val info = nl.hostHandshake(my, mySkin, code)
+                            if (done.compareAndSet(false, true)) {
+                                nl.markReady()
+                                for (o in list) { try { o.close() } catch (ex: Exception) { } }
+                                l = nl
+                                opp = info.first
+                                oppSkin = info.second
+                            } else {
+                                nl.close()
+                            }
+                        } catch (ex: Exception) {
+                            nl.close()
+                            bad.incrementAndGet()
+                        }
+                        if (l != null) break
                     }
-                } catch (ex: Exception) {
-                    l?.close()
-                    l = null
+                } catch (ex: Exception) { }
+                if (l == null && bad.get() >= 5) {
+                    for (o in list) { try { o.close() } catch (ex: Exception) { } }
                 }
-                if (won) {
-                    val fl = l
-                    val fo = opp
-                    ui.post {
-                        if (cancelled) fl?.close()
-                        else if (fl == null) { toast("اتصال برقرار نشد"); showMenu() }
-                        else showHostConfig(fl, my, fo)
-                    }
-                } else if (!done.get() && failed.incrementAndGet() >= list.size) {
-                    ui.post { if (!cancelled) { toast("اتصال برقرار نشد"); showMenu() } }
+                val fl = l
+                val fo = opp
+                val fs = oppSkin
+                if (fl != null) {
+                    ui.post { if (cancelled) fl.close() else showHostConfig(fl, my, fo, fs) }
+                } else if (!done.get() && ended.incrementAndGet() >= list.size) {
+                    ui.post { if (!cancelled) { toast("اتصال برقرار نشد یا کد اشتباه بود"); showMenu() } }
                 }
             }.start()
         }
     }
 
-    private fun showHostConfig(l: Link, my: String, opp: String) {
+    private fun showHostConfig(l: Link, my: String, opp: String, oppSkin: Int) {
         link = l
         modeScreen("✅ $opp وصل شد. نوع بازی را انتخاب کن", { showMenu() }) { timed, secs ->
             showWaiting("در حال شروع بازی…")
@@ -489,14 +581,13 @@ class MainActivity : Activity() {
                 try { l.sendConfig(timed, secs) } catch (ex: Exception) { ok = false }
                 val fok = ok
                 ui.post {
-                    if (fok) startGame(Engine(timed, secs, -1), GameView.LOCAL, l, my, opp)
+                    if (fok) startGame(Engine(timed, secs, -1), GameView.LOCAL, l, my, opp, oppSkin)
                     else { toast("ارتباط قطع شد"); showMenu() }
                 }
             }.start()
         }
     }
 
-    // guest: scan the host's QR code
     private fun btScan(my: String) {
         withBt {
             try {
@@ -513,13 +604,14 @@ class MainActivity : Activity() {
     private fun parseUuid(s: String): UUID? = try { UUID.fromString(s) } catch (ex: Exception) { null }
 
     private fun handleQr(raw: String, my: String) {
-        val parts = raw.split("|", limit = 3)
-        val uuid = if (parts.size == 3 && parts[0] == "AHK1") parseUuid(parts[1]) else null
-        if (uuid == null) { toast("این بارکد مربوط به بازی نیست"); return }
-        findAndConnect(parts[2], uuid, my)
+        val parts = raw.split("|", limit = 4)
+        val uuid = if (parts.size == 4 && parts[0] == "AHK2") parseUuid(parts[1]) else null
+        val code = if (parts.size == 4) parts[2] else ""
+        if (uuid == null || code.length != 6 || !code.all { it.isDigit() }) { toast("این بارکد مربوط به بازی نیست"); return }
+        findAndConnect(parts[3], uuid, code, my)
     }
 
-    private fun findAndConnect(hostName: String, uuid: UUID, my: String) {
+    private fun findAndConnect(hostName: String, uuid: UUID, code: String, my: String) {
         val ad = adapter ?: return
         stopDiscovery()
         showWaiting("در حال جستجوی «$hostName» …\nمیزبان باید صفحه‌ی بارکد را باز نگه دارد.")
@@ -529,7 +621,7 @@ class MainActivity : Activity() {
         fun tryDevice(d: BluetoothDevice) {
             if (tried.compareAndSet(false, true)) {
                 stopDiscovery()
-                connectTo(d, my, uuid)
+                connectTo(d, my, uuid, code)
             }
         }
         val known = ad.bondedDevices?.firstOrNull { it.name == hostName }
@@ -562,7 +654,7 @@ class MainActivity : Activity() {
             fun refresh() {
                 box.removeAllViews()
                 for ((addr, d) in seen) {
-                    box.addView(card("📱", d.name ?: "ناشناس", addr, C_CYAN, C_BLUE) { connectTo(d, my, APP_UUID) })
+                    box.addView(card("📱", d.name ?: "ناشناس", addr, C_CYAN, C_BLUE) { askCode(d, my) })
                 }
             }
             ad.bondedDevices?.forEach { seen[it.address] = it }
@@ -585,23 +677,45 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun connectTo(d: BluetoothDevice, my: String, uuid: UUID) {
+    private fun askCode(d: BluetoothDevice, my: String) {
+        stopDiscovery()
+        inMenu = false
+        val code = field("کد ۶ رقمی روی گوشی میزبان", "", true, 6)
+        setScreen(listOf(
+            label("🔐 کد اتصال", 26f, C_WHITE, bold = true, center = true),
+            label("کدی را که روی صفحه‌ی گوشی میزبان است وارد کن.", 14f, C_MUTED, center = true),
+            code,
+            card("🔗", "اتصال", "", C_CYAN, C_BLUE) {
+                val c = code.text.toString()
+                if (c.length != 6) toast("کد باید ۶ رقم باشد") else connectTo(d, my, APP_UUID, c)
+            },
+            ghostButton("بازگشت") { btJoin(my) }
+        ))
+    }
+
+    private fun connectTo(d: BluetoothDevice, my: String, uuid: UUID, code: String) {
         stopDiscovery()
         showWaiting("در حال اتصال به ${d.name ?: d.address} …\nاگر درخواست جفت‌شدن (Pairing) آمد، تأیید کنید.")
         cancelled = false
+        val mySkin = store.skin
         Thread {
             var l: Link? = null
             var hostName = ""
+            var hostSkin = 0
             var attempt = 0
             while (!cancelled && attempt < 3 && l == null) {
                 attempt++
                 try {
                     adapter?.cancelDiscovery()
-                    val s = d.createRfcommSocketToServiceRecord(uuid)
-                    pendingSocket = s
-                    s.connect()
-                    val nl = Link(s)
-                    hostName = nl.guestHandshake(my)
+                    val sk = d.createRfcommSocketToServiceRecord(uuid)
+                    pendingSocket = sk
+                    sk.connect()
+                    val nl = Link(sk)
+                    nl.watchdog(8000)
+                    val info = nl.guestHandshake(my, mySkin, code)
+                    nl.markReady()
+                    hostName = info.first
+                    hostSkin = info.second
                     l = nl
                 } catch (ex: Exception) {
                     try { pendingSocket?.close() } catch (e2: Exception) { }
@@ -610,6 +724,7 @@ class MainActivity : Activity() {
             }
             val fl = l
             val fh = hostName
+            val fs = hostSkin
             if (fl == null) {
                 ui.post {
                     if (!cancelled) {
@@ -625,8 +740,8 @@ class MainActivity : Activity() {
             val fc = cfg
             ui.post {
                 if (cancelled) fl.close()
-                else if (fc == null) { fl.close(); toast("ارتباط با میزبان قطع شد"); showMenu() }
-                else startGame(Engine(fc.first, fc.second, -2), GameView.GUEST, fl, my, fh)
+                else if (fc == null) { fl.close(); toast("ارتباط با میزبان قطع شد (کد اشتباه است؟)"); showMenu() }
+                else startGame(Engine(fc.first, fc.second, -2), GameView.GUEST, fl, my, fh, fs)
             }
         }.start()
     }
@@ -649,14 +764,15 @@ class MainActivity : Activity() {
     }
 
     // ---------- game ----------
-    private fun startGame(e: Engine, role: Int, l: Link?, my: String, opp: String) {
+    private fun startGame(e: Engine, role: Int, l: Link?, my: String, opp: String, oppSkin: Int) {
         stopDiscovery()
         inMenu = false
         link = l
-        l?.startReader()
-        val gv = GameView(this, e, role, l, sfx, my, opp, l != null, store.table, store.winText, store.loseText,
+        l?.startReader(role == GameView.LOCAL)
+        val gv = GameView(this, e, role, l, sfx, my, opp, l != null, store.table, store.skin, oppSkin, store.winText, store.loseText,
             { won, ms, os, log -> if (l != null) store.addMatch(opp, won, ms, os, log, if (won) 5 else 1) },
             { endGame() })
+        gv.filterTouchesWhenObscured = true
         game = gv
         setContentView(gv)
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
@@ -689,6 +805,6 @@ class MainActivity : Activity() {
         stopEverything()
         game?.stop()
         link?.close()
-        sfx.release()
+        if (::sfx.isInitialized) sfx.release()
     }
 }

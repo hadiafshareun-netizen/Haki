@@ -28,6 +28,8 @@ class GameView(
     private val oppName: String,
     private val btMode: Boolean,
     private val tableIdx: Int,
+    private val mySkin: Int,
+    private val oppSkin: Int,
     private val winText: String,
     private val loseText: String,
     private val onEnd: (Boolean, Int, Int, List<String>) -> Unit,
@@ -212,23 +214,33 @@ class GameView(
     private fun Y(y: Float) = oy + (if (flip) FH - y else y) * scale
 
     // ---------- cached sprites ----------
-    private fun malletSprite(s: Float, lightC: Int, base: Int, dark: Int): Bitmap {
+    private fun skinSprite(idx: Int, s: Float, ring: Int): Bitmap {
         val r = MR * s
         val size = (r * 3.7f).toInt().coerceAtLeast(4)
         val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val cv = Canvas(bmp)
         val q = Paint(Paint.ANTI_ALIAS_FLAG)
         val x = size / 2f; val y = size / 2f
-        val rgb = base and 0x00FFFFFF
+        val rgb = ring and 0x00FFFFFF
         q.shader = RadialGradient(x, y, r * 1.8f, rgb or 0x66000000, rgb, Shader.TileMode.CLAMP)
         cv.drawCircle(x, y, r * 1.8f, q)
-        q.shader = RadialGradient(x - r * 0.3f, y - r * 0.3f, r * 1.3f, lightC, base, Shader.TileMode.CLAMP)
-        cv.drawCircle(x, y, r, q)
         q.shader = null
-        q.color = dark
-        cv.drawCircle(x, y, r * 0.52f, q)
-        q.shader = RadialGradient(x - r * 0.12f, y - r * 0.12f, r * 0.5f, lightC, base, Shader.TileMode.CLAMP)
-        cv.drawCircle(x, y, r * 0.4f, q)
+        q.color = 0x66000000
+        cv.drawCircle(x + 3f * s, y + 5f * s, r, q)
+        val src = try {
+            context.assets.open("mallets/m$idx.png").use { BitmapFactory.decodeStream(it) }
+        } catch (ex: Exception) { null }
+        if (src != null) {
+            val pp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            cv.drawBitmap(src, null, RectF(x - r, y - r, x + r, y + r), pp)
+        } else {
+            q.color = ring
+            cv.drawCircle(x, y, r, q)
+        }
+        q.style = Paint.Style.STROKE
+        q.strokeWidth = 3f * s
+        q.color = ring
+        cv.drawCircle(x, y, r, q)
         return bmp
     }
 
@@ -265,8 +277,8 @@ class GameView(
             Bitmap.createScaledBitmap(src, (TW * s).toInt().coerceAtLeast(2), (TH * s).toInt().coerceAtLeast(2), true)
         else null
         puckBmp = puckSprite(s)
-        meBmp = malletSprite(s, 0xFFA5F3FC.toInt(), 0xFF22D3EE.toInt(), 0xFF0E7490.toInt())
-        oppBmp = malletSprite(s, 0xFFFBCFE8.toInt(), 0xFFF472B6.toInt(), 0xFF9D2F68.toInt())
+        meBmp = skinSprite(mySkin, s, 0xFF22D3EE.toInt())
+        oppBmp = skinSprite(oppSkin, s, 0xFFF472B6.toInt())
     }
 
     private fun sprite(c: Canvas, b: Bitmap?, fx: Float, fy: Float) {

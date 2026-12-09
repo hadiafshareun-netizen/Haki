@@ -6,13 +6,14 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
 val APP_UUID: UUID = UUID.fromString("7c1e2f4a-5b8d-4e3a-9a61-2f0d8c4b1e77")
 private const val MAGIC = 0x41484B59
-private const val VER = 3
+private const val VER = 4
 
 class Snap(
     val px: Float, val py: Float, val m0x: Float, val m0y: Float, val m1x: Float, val m1y: Float,
@@ -37,19 +38,42 @@ class Link(private val socket: BluetoothSocket) {
 
     private fun clean(s: String) = s.filter { !it.isISOControl() }.trim().take(16).ifEmpty { "بازیکن" }
 
-    fun hostHandshake(my: String): String {
-        val o = DataOutputStream(outS)
-        o.writeByte(1); o.writeInt(MAGIC); o.writeByte(VER); o.writeUTF(my); o.flush()
-        if (inp.readUnsignedByte() != 2 || inp.readInt() != MAGIC) throw IOException("bad hello")
-        return clean(inp.readUTF())
+    @Volatile private var ready = false
+
+    /** closes the connection if the hello phase does not finish in time (blocks silent/rogue peers) */
+    fun watchdog(ms: Long) {
+        Thread {
+            try { Thread.sleep(ms) } catch (ex: Exception) { }
+            if (!ready) {
+                closed = true
+                try { socket.close() } catch (ex: Exception) { }
+            }
+        }.start()
     }
 
-    fun guestHandshake(my: String): String {
+    fun markReady() { ready = true }
+
+    private fun sameCode(a: String, b: String): Boolean = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
+
+    /** host: returns (guest name, guest skin); throws if the join code is wrong */
+    fun hostHandshake(my: String, skin: Int, code: String): Pair<String, Int> {
+        val o = DataOutputStream(outS)
+        o.writeByte(1); o.writeInt(MAGIC); o.writeByte(VER); o.writeUTF(my); o.writeByte(skin); o.flush()
+        if (inp.readUnsignedByte() != 2 || inp.readInt() != MAGIC) throw IOException("bad hello")
+        val name = clean(inp.readUTF())
+        val sk = inp.readUnsignedByte().coerceIn(0, Skins.list.size - 1)
+        val c = inp.readUTF()
+        if (c.length > 12 || !sameCode(c, code)) throw IOException("bad code")
+        return Pair(name, sk)
+    }
+
+    fun guestHandshake(my: String, skin: Int, code: String): Pair<String, Int> {
         if (inp.readUnsignedByte() != 1 || inp.readInt() != MAGIC || inp.readUnsignedByte() != VER) throw IOException("bad hello")
         val name = clean(inp.readUTF())
+        val sk = inp.readUnsignedByte().coerceIn(0, Skins.list.size - 1)
         val o = DataOutputStream(outS)
-        o.writeByte(2); o.writeInt(MAGIC); o.writeUTF(my); o.flush()
-        return name
+        o.writeByte(2); o.writeInt(MAGIC); o.writeUTF(my); o.writeByte(skin); o.writeUTF(code); o.flush()
+        return Pair(name, sk)
     }
 
     fun sendConfig(timed: Boolean, secs: Int) {
@@ -65,12 +89,13 @@ class Link(private val socket: BluetoothSocket) {
         return Pair(timed, if (timed) secs else 0)
     }
 
-    fun startReader() {
+    fun startReader(isHost: Boolean) {
         Thread {
             try {
                 while (!closed) {
                     when (inp.readUnsignedByte()) {
                         3 -> {
+                            if (isHost) throw IOException("bad packet")
                             val f = FloatArray(10) { inp.readFloat() }
                             val g = IntArray(8) { inp.readUnsignedByte() }
                             val tl = inp.readFloat()
@@ -88,6 +113,7 @@ class Link(private val socket: BluetoothSocket) {
                             synchronized(lock) { evs = evs or ev }
                         }
                         4 -> {
+                            if (!isHost) throw IOException("bad packet")
                             val x = inp.readFloat()
                             val y = inp.readFloat()
                             if (x.isFinite() && y.isFinite()) { inX = x.coerceIn(0f, FW); inY = y.coerceIn(0f, FH) }

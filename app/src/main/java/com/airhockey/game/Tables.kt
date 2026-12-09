@@ -18,3 +18,24 @@ object Tables {
         TableInfo("شاهانه بوردو", 0, false)
     )
 }
+
+/** mallet skins; price = 0 means free (prices can be added later) */
+class SkinInfo(val name: String, val price: Int)
+
+object Skins {
+    val list = listOf(
+        SkinInfo("دسته ۱ — بنفش سلطنتی", 0),
+        SkinInfo("دسته ۲ — آبی سلطنتی", 0),
+        SkinInfo("دسته ۳ — زمردی طلایی", 0),
+        SkinInfo("دسته ۴ — بوردو و رزگلد", 0),
+        SkinInfo("دسته ۵ — سرمه‌ای نقره‌ای", 0),
+        SkinInfo("دسته ۶ — تاج بوردو", 0),
+        SkinInfo("دسته ۷ — ستاره بوردو", 0),
+        SkinInfo("دسته ۸ — افتخار", 0),
+        SkinInfo("دسته ۹ — نئون بنفش", 0),
+        SkinInfo("دسته ۱۰ — صدفی", 0),
+        SkinInfo("دسته ۱۱ — سبز طلایی", 0),
+        SkinInfo("دسته ۱۲ — آبی نقره‌ای", 0),
+        SkinInfo("دسته ۱۳ — خورشید نارنجی", 0)
+    )
+}

@@ -1,3 +1,6 @@
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,8 +8,16 @@ plugins {
 
 // versionCode increases on every GitHub build -> new APK installs over the old one (no uninstall)
 val vc = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-val appBase = System.getenv("APP_BASE") ?: "1.3"
-val ksPass = System.getenv("KS_PASS") ?: "airhockey-ks-2026"
+val appBase = System.getenv("APP_BASE") ?: "2.1"
+val ksPass = System.getenv("KS_PASS")?.takeIf { it.isNotEmpty() } ?: "airhockey-ks-2026"
+
+// fingerprint of our signing certificate; the app refuses to run if it is re-signed by someone else
+fun certHash(): String = try {
+    val ks = KeyStore.getInstance(file("../keystore/airhockey.jks"), ksPass.toCharArray())
+    MessageDigest.getInstance("SHA-256").digest(ks.getCertificate("airhockey").encoded).joinToString("") { "%02x".format(it) }
+} catch (e: Exception) {
+    ""
+}
 
 android {
     namespace = "com.airhockey.game"
@@ -17,6 +28,7 @@ android {
         targetSdk = 34
         versionCode = vc
         versionName = "$appBase.$vc"
+        buildConfigField("String", "CERT_SHA256", "\"${certHash()}\"")
     }
     signingConfigs {
         create("release") {
@@ -40,6 +52,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
+    buildFeatures { buildConfig = true }
     lint {
         checkReleaseBuilds = false
         abortOnError = false
