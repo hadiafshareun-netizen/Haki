@@ -13,6 +13,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.graphics.BitmapFactory
@@ -20,6 +21,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Debug
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -83,20 +85,38 @@ class MainActivity : Activity() {
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        if (!certOk()) {
+        if (!integrityOk()) {
             toast("این نسخه رسمی نیست؛ برنامه را از منبع اصلی نصب کن")
             finish()
             return
         }
         store = Store(this)
         sfx = Sfx(this)
+        sfx.soundOn = store.soundOn
+        sfx.vibeOn = store.vibeOn
         showMenu()
         if (store.tampered) toast("اطلاعات امتیاز از بیرون دستکاری شده بود و صفر شد")
     }
 
+    /** signature + anti-debug checks; also repeated before a game and on resume so removing one call is not enough */
+    private fun integrityOk(): Boolean {
+        if (!certOk()) return false
+        return try {
+            (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0 &&
+                !Debug.isDebuggerConnected() && !Debug.waitingForDebugger()
+        } catch (ex: Exception) {
+            true
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::store.isInitialized && !integrityOk()) finish()
+    }
+
     /** the APK must be signed with our own key (blocks re-packaged / modified copies) */
     private fun certOk(): Boolean {
-        val expected = BuildConfig.CERT_SHA256
+        val expected = BuildConfig.CERT_A + BuildConfig.CERT_B
         if (expected.isEmpty()) return true
         return try {
             val sigs: Array<Signature>? = if (Build.VERSION.SDK_INT >= 28) {
@@ -277,20 +297,26 @@ class MainActivity : Activity() {
             store.name = n
             return n
         }
+        val gear = label("⚙️ تنظیمات", 14f, C_CYAN, bold = true, center = true)
+        gear.background = rr(0x22FFFFFF, 14, C_CYAN)
+        gear.setPadding(dp(14), dp(8), dp(14), dp(8))
+        gear.layoutParams = LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.END }
+        press(gear) { nm(); showSettings() }
         val title = label("ایر هاکی بلوتوثی", 34f, C_WHITE, bold = true, center = true)
         title.setShadowLayer(dp(12).toFloat(), 0f, 0f, C_CYAN)
         (title.layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
         val sub = label("BLUETOOTH AIR HOCKEY", 12f, C_PINK, bold = true, center = true)
         sub.letterSpacing = 0.35f
         setScreen(listOf(
+            gear,
             title,
             sub,
             row(chip("🪙", "${store.coins}", C_GOLD), chip("🏆", "${store.wins}", C_GREEN), chip("💔", "${store.losses}", C_RED)),
             name,
-            card("🤖", "بازی با ربات", "سه سطح: آسان، متوسط، سخت", C_CYAN, C_BLUE) { robotSetup(nm()) },
+            card("🤖", "بازی با ربات", "سه سطح؛ با برد سکه بگیر", C_CYAN, C_BLUE) { robotSetup(nm()) },
             card("📲", "بازی دو نفره با بلوتوث", "بدون اینترنت، با بارکد یا لیست دستگاه", C_PINK, C_VIOLET) { btMenu(nm()) },
-            card("🎨", "انتخاب میز", "${Tables.list.size} میز زیبا؛ فعلاً رایگان", C_GREEN, C_TEAL) { nm(); showTables() },
-            card("🥏", "انتخاب دسته", "${Skins.list.size} دسته‌ی شماره‌دار؛ فعلاً رایگان", C_VIOLET, C_BLUE) { nm(); showSkins() },
+            card("🎨", "انتخاب میز", "میزها را با سکه یا کافه‌بازار بگیر", C_GREEN, C_TEAL) { nm(); showTables() },
+            card("🥏", "انتخاب دسته", "${Skins.list.size} دسته‌ی شماره‌دار", C_VIOLET, C_BLUE) { nm(); showSkins() },
             card("📊", "امتیازها و تاریخچه", "فقط بازی‌های بلوتوثی ثبت می‌شود", C_AMBER, C_ORANGE) { nm(); showStats() },
             label("نسخه ${versionName()}", 12f, C_MUTED, center = true).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = dp(18) }
         ))
@@ -300,8 +326,15 @@ class MainActivity : Activity() {
         inMenu = false
         val v = ArrayList<View>()
         v.add(label("📊 امتیازها", 28f, C_WHITE, bold = true, center = true))
-        v.add(label("بازی با ربات در امتیازها ثبت نمی‌شود", 13f, C_MUTED, center = true))
+        v.add(label("بازی با ربات در جدول ثبت نمی‌شود", 13f, C_MUTED, center = true))
         v.add(row(chip("🪙", "${store.coins}", C_GOLD), chip("🏆", "${store.wins}", C_GREEN), chip("💔", "${store.losses}", C_RED)))
+        v.add(card("🧹", "حذف یک باخت از جدول", "${Billing.REMOVE_LOSS_COST} 🪙", C_AMBER, C_ORANGE) {
+            if (store.losses <= 0) toast("باختی برای حذف نیست")
+            else confirmBuy("یک باخت با ${Billing.REMOVE_LOSS_COST} سکه حذف شود؟", "حذف") {
+                if (store.removeLoss()) toast("یک باخت حذف شد") else toast("سکه‌ی کافی نداری")
+                showStats()
+            }
+        })
         val h = store.history()
         if (h.isEmpty()) v.add(label("هنوز بازی بلوتوثی‌ای ثبت نشده", 15f, C_MUTED, center = true))
         for (line in h) {
@@ -315,52 +348,11 @@ class MainActivity : Activity() {
         setScreen(v)
     }
 
-    private fun tableCard(i: Int): View {
-        val t = Tables.list[i]
-        val sel = store.table == i
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
-            background = rr(0x22FFFFFF, 20, if (sel) C_CYAN else 0x33FFFFFF)
-            setPadding(dp(12), dp(12), dp(14), dp(12))
-            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(12) }
-        }
-        val img = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(104)).apply { marginEnd = dp(14) }
-            try {
-                this@MainActivity.assets.open("tables/t${i}_s.jpg").use { setImageBitmap(BitmapFactory.decodeStream(it)) }
-            } catch (ex: Exception) { }
-        }
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(label(t.name, 18f, C_WHITE, bold = true))
-        col.addView(label(if (t.price == 0) "رایگان" else "${t.price} 🪙", 13f, C_MUTED))
-        box.addView(img)
-        box.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (sel) box.addView(label("✔", 24f, C_CYAN, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(WRAP, WRAP)
-        })
-        press(box) {
-            store.table = i
-            showTables()
-        }
-        return box
-    }
+    private fun priceText(coins: Int, toman: Int, bonus: Int): String =
+        if (coins > 0) "$coins 🪙"
+        else "%,d تومان".format(toman) + if (bonus > 0) " + هدیه $bonus 🪙" else ""
 
-    private fun showTables() {
-        inMenu = false
-        val v = ArrayList<View>()
-        v.add(label("🎨 انتخاب میز", 28f, C_WHITE, bold = true, center = true))
-        v.add(label("همه‌ی میزها فعلاً رایگان‌اند", 14f, C_MUTED, center = true))
-        for (i in Tables.list.indices) v.add(tableCard(i))
-        v.add(ghostButton("بازگشت") { showMenu() })
-        setScreen(v)
-    }
-
-    private fun skinCard(i: Int): View {
-        val t = Skins.list[i]
-        val sel = store.skin == i
+    private fun shopCard(asset: String?, w: Int, h: Int, title: String, price: String, owned: Boolean, sel: Boolean, onClick: () -> Unit): View {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -370,33 +362,105 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(10) }
         }
         val img = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(72), dp(72)).apply { marginEnd = dp(14) }
-            try {
-                this@MainActivity.assets.open("mallets/m$i.png").use { setImageBitmap(BitmapFactory.decodeStream(it)) }
-            } catch (ex: Exception) { }
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            layoutParams = LinearLayout.LayoutParams(dp(w), dp(h)).apply { marginEnd = dp(14) }
+            if (asset != null) {
+                try {
+                    this@MainActivity.assets.open(asset).use { setImageBitmap(BitmapFactory.decodeStream(it)) }
+                } catch (ex: Exception) { }
+            } else {
+                background = rr(0xFF14305A.toInt(), 12, C_CYAN)
+            }
         }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        col.addView(label(t.name, 16f, C_WHITE, bold = true))
-        col.addView(label(if (t.price == 0) "رایگان" else "${t.price} 🪙", 13f, C_MUTED))
+        col.addView(label(title, 16f, C_WHITE, bold = true))
+        col.addView(label(if (owned) "✔ مال شماست" else price, 13f, if (owned) C_GREEN else C_GOLD))
         box.addView(img)
         box.addView(col, LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (sel) box.addView(label("✔", 24f, C_CYAN, bold = true).apply { layoutParams = LinearLayout.LayoutParams(WRAP, WRAP) })
-        press(box) {
-            store.skin = i
-            showSkins()
-        }
+        if (sel) box.addView(label("انتخاب‌شده", 12f, C_CYAN, bold = true).apply { layoutParams = LinearLayout.LayoutParams(WRAP, WRAP) })
+        press(box, onClick)
         return box
     }
+
+    private fun confirmBuy(msg: String, okText: String, ok: () -> Unit) {
+        AlertDialog.Builder(this).setMessage(msg)
+            .setPositiveButton(okText) { _, _ -> ok() }
+            .setNegativeButton("انصراف", null).show()
+    }
+
+    private fun paidInfo(id: String) {
+        // Cafe Bazaar billing is not connected yet (needs the app published on Bazaar + product ids: $id)
+        toast("خرید با کافه‌بازار به‌زودی فعال می‌شود")
+    }
+
+    private fun tableClick(i: Int) {
+        if (i == -1 || store.ownsTable(i)) { store.table = i; showTables(); return }
+        val t = Tables.list[i]
+        if (t.coins > 0) {
+            confirmBuy("«${t.name}» با ${t.coins} سکه خریداری شود؟ (سکه‌ی تو: ${store.coins})", "خرید") {
+                if (store.buyTable(i)) { store.table = i; toast("خریداری شد 🎉") } else toast("سکه‌ی کافی نداری")
+                showTables()
+            }
+        } else paidInfo(Billing.tableId(i))
+    }
+
+    private fun skinClick(i: Int) {
+        if (i == -1 || store.ownsSkin(i)) { store.skin = i; showSkins(); return }
+        val t = Skins.list[i]
+        if (t.coins > 0) {
+            confirmBuy("«${t.name}» با ${t.coins} سکه خریداری شود؟ (سکه‌ی تو: ${store.coins})", "خرید") {
+                if (store.buySkin(i)) { store.skin = i; toast("خریداری شد 🎉") } else toast("سکه‌ی کافی نداری")
+                showSkins()
+            }
+        } else paidInfo(Billing.skinId(i))
+    }
+
+    private fun showTables() {
+        inMenu = false
+        val v = ArrayList<View>()
+        v.add(label("🎨 انتخاب میز", 28f, C_WHITE, bold = true, center = true))
+        v.add(label("سکه‌ی تو: ${store.coins} 🪙", 15f, C_GOLD, bold = true, center = true))
+        v.add(shopCard(null, 64, 104, "میز پیش‌فرض", "رایگان", true, store.table == -1) { tableClick(-1) })
+        for (i in Tables.list.indices) {
+            val t = Tables.list[i]
+            v.add(shopCard("tables/t${i}_s.jpg", 64, 104, t.name, priceText(t.coins, t.toman, t.bonus),
+                store.ownsTable(i), store.table == i) { tableClick(i) })
+        }
+        v.add(ghostButton("بازگشت") { showMenu() })
+        setScreen(v)
+    }
+
 
     private fun showSkins() {
         inMenu = false
         val v = ArrayList<View>()
         v.add(label("🥏 انتخاب دسته", 28f, C_WHITE, bold = true, center = true))
-        v.add(label("همه‌ی دسته‌ها فعلاً رایگان‌اند", 14f, C_MUTED, center = true))
-        for (i in Skins.list.indices) v.add(skinCard(i))
+        v.add(label("سکه‌ی تو: ${store.coins} 🪙", 15f, C_GOLD, bold = true, center = true))
+        v.add(shopCard(null, 72, 72, "دسته‌ی پیش‌فرض", "رایگان", true, store.skin == -1) { skinClick(-1) })
+        for (i in Skins.list.indices) {
+            val t = Skins.list[i]
+            v.add(shopCard("mallets/m$i.png", 72, 72, t.name, priceText(t.coins, t.toman, t.bonus),
+                store.ownsSkin(i), store.skin == i) { skinClick(i) })
+        }
         v.add(ghostButton("بازگشت") { showMenu() })
         setScreen(v)
+    }
+
+    private fun toggle(icon: String, title: String, on: Boolean, set: (Boolean) -> Unit): View =
+        card(icon, title, if (on) "روشن" else "خاموش", if (on) C_GREEN else C_ROSE, if (on) C_TEAL else C_RED) {
+            set(!on)
+            showSettings()
+        }
+
+    private fun showSettings() {
+        inMenu = false
+        setScreen(listOf(
+            label("⚙️ تنظیمات", 28f, C_WHITE, bold = true, center = true),
+            toggle("🔊", "صدای بازی", store.soundOn) { store.soundOn = it; sfx.soundOn = it },
+            toggle("📳", "ویبره", store.vibeOn) { store.vibeOn = it; sfx.vibeOn = it },
+            toggle("✨", "جلوه‌ها (دنباله‌ی توپ و جرقه‌ی گل)", store.fxOn) { store.fxOn = it },
+            ghostButton("بازگشت") { showMenu() }
+        ))
     }
 
     private fun modeScreen(sub: String, back: () -> Unit, done: (Boolean, Int) -> Unit) {
@@ -414,21 +478,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun robotReward(lvl: Int, timed: Boolean, secs: Int): Int {
+        val mult = intArrayOf(1, 2, 5)[lvl]
+        return if (!timed || secs == 300) 3 * mult else 0
+    }
+
     private fun robotSetup(my: String) {
-        optionScreen("سطح ربات", "حریفت را انتخاب کن", listOf(
-            Opt("😊", "آسان", "برای شروع و تمرین", C_GREEN, C_TEAL),
-            Opt("😎", "متوسط", "رقابتی و منصفانه", C_AMBER, C_ORANGE),
-            Opt("🔥", "سخت", "فقط برای حرفه‌ای‌ها", C_RED, C_ROSE)
+        optionScreen("سطح ربات", "با برد سکه بگیر: ست ۱۳تایی یا زمانی ۵ دقیقه‌ای", listOf(
+            Opt("😊", "آسان", "برای شروع؛ پاداش برد: ۳ 🪙", C_GREEN, C_TEAL),
+            Opt("😎", "متوسط", "رقابتی؛ پاداش برد: ۶ 🪙", C_AMBER, C_ORANGE),
+            Opt("🔥", "سخت", "حرفه‌ای؛ پاداش برد: ۱۵ 🪙", C_RED, C_ROSE)
         ), { showMenu() }) { lvl ->
             modeScreen("", { robotSetup(my) }) { timed, secs ->
                 val os = (0 until Skins.list.size).filter { it != store.skin }.random()
-                startGame(Engine(timed, secs, lvl), GameView.LOCAL, null, my, "ربات", os)
+                startGame(Engine(timed, secs, lvl), GameView.LOCAL, null, my, "ربات", os, robotReward(lvl, timed, secs), 0)
             }
         }
     }
 
     private fun btMenu(my: String) {
-        optionScreen("بازی بلوتوثی", "برنده ۵ سکه، بازنده ۱ سکه 🪙", listOf(
+        optionScreen("بازی بلوتوثی", "برنده ۵ سکه، بازنده ۲ سکه 🪙", listOf(
             Opt("👑", "میزبان (مدیر بازی)", "بارکد نمایش داده می‌شود؛ بعد از اتصال نوع بازی را انتخاب می‌کنی", C_CYAN, C_BLUE),
             Opt("📷", "پیوستن با اسکن بارکد", "بارکد گوشی میزبان را اسکن کن", C_PINK, C_VIOLET),
             Opt("🔎", "پیوستن از لیست دستگاه‌ها", "اگر اسکن بارکد نشد", C_AMBER, C_ORANGE)
@@ -581,7 +650,7 @@ class MainActivity : Activity() {
                 try { l.sendConfig(timed, secs) } catch (ex: Exception) { ok = false }
                 val fok = ok
                 ui.post {
-                    if (fok) startGame(Engine(timed, secs, -1), GameView.LOCAL, l, my, opp, oppSkin)
+                    if (fok) startGame(Engine(timed, secs, -1), GameView.LOCAL, l, my, opp, oppSkin, 5, 2)
                     else { toast("ارتباط قطع شد"); showMenu() }
                 }
             }.start()
@@ -741,7 +810,7 @@ class MainActivity : Activity() {
             ui.post {
                 if (cancelled) fl.close()
                 else if (fc == null) { fl.close(); toast("ارتباط با میزبان قطع شد (کد اشتباه است؟)"); showMenu() }
-                else startGame(Engine(fc.first, fc.second, -2), GameView.GUEST, fl, my, fh, fs)
+                else startGame(Engine(fc.first, fc.second, -2), GameView.GUEST, fl, my, fh, fs, 5, 2)
             }
         }.start()
     }
@@ -764,13 +833,20 @@ class MainActivity : Activity() {
     }
 
     // ---------- game ----------
-    private fun startGame(e: Engine, role: Int, l: Link?, my: String, opp: String, oppSkin: Int) {
+    private fun startGame(e: Engine, role: Int, l: Link?, my: String, opp: String, oppSkin: Int, coinsWin: Int, coinsLose: Int) {
+        if (!integrityOk()) { toast("این نسخه رسمی نیست"); finish(); return }
         stopDiscovery()
         inMenu = false
         link = l
         l?.startReader(role == GameView.LOCAL)
-        val gv = GameView(this, e, role, l, sfx, my, opp, l != null, store.table, store.skin, oppSkin, store.winText, store.loseText,
-            { won, ms, os, log -> if (l != null) store.addMatch(opp, won, ms, os, log, if (won) 5 else 1) },
+        sfx.soundOn = store.soundOn
+        sfx.vibeOn = store.vibeOn
+        val gv = GameView(this, e, role, l, sfx, my, opp, coinsWin, coinsLose, store.fxOn, store.table, store.skin, oppSkin,
+            store.winText, store.loseText,
+            { won, ms, os, log ->
+                if (l != null) store.addMatch(opp, won, ms, os, log, if (won) coinsWin else coinsLose)
+                else if (won && coinsWin > 0) store.addCoins(coinsWin)
+            },
             { endGame() })
         gv.filterTouchesWhenObscured = true
         game = gv

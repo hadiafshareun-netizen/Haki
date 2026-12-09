@@ -23,12 +23,30 @@ class Store(ctx: Context) {
     var name: String
         get() = p.getString("name", "") ?: ""
         set(v) { p.edit().putString("name", v.take(16)).apply() }
+    var soundOn: Boolean
+        get() = p.getBoolean("snd", true)
+        set(v) { p.edit().putBoolean("snd", v).apply() }
+    var vibeOn: Boolean
+        get() = p.getBoolean("vib", true)
+        set(v) { p.edit().putBoolean("vib", v).apply() }
+    var fxOn: Boolean
+        get() = p.getBoolean("fx", true)
+        set(v) { p.edit().putBoolean("fx", v).apply() }
+
+    private fun getSet(key: String): MutableSet<Int> =
+        (p.getString(key, "") ?: "").split(",").mapNotNull { it.toIntOrNull() }.toMutableSet()
+
+    fun ownsTable(i: Int): Boolean = i == -1 || getSet("ot").contains(i)
+    fun ownsSkin(i: Int): Boolean = i == -1 || getSet("os").contains(i)
+
+    /** -1 = the free default table / mallet */
     var table: Int
-        get() = p.getInt("table", 0).coerceIn(0, Tables.list.size - 1)
-        set(v) { p.edit().putInt("table", v).apply() }
+        get() { val v = p.getInt("table", -1); return if (v in 0 until Tables.list.size && ownsTable(v)) v else -1 }
+        set(v) { if (ownsTable(v)) p.edit().putInt("table", v).apply() }
     var skin: Int
-        get() = p.getInt("skin", 0).coerceIn(0, Skins.list.size - 1)
-        set(v) { p.edit().putInt("skin", v).apply() }
+        get() { val v = p.getInt("skin", -1); return if (v in 0 until Skins.list.size && ownsSkin(v)) v else -1 }
+        set(v) { if (ownsSkin(v)) p.edit().putInt("skin", v).apply() }
+
     val winText: String get() = "برد 🏆"
     val loseText: String get() = "باخت 💔"
 
@@ -62,7 +80,10 @@ class Store(ctx: Context) {
         null
     }
 
-    private fun payload(): String = "$coins|$wins|$losses|" + (p.getString("hist", "") ?: "")
+    private fun oldPayload(): String = "$coins|$wins|$losses|" + (p.getString("hist", "") ?: "")
+
+    private fun payload(): String =
+        "$coins|$wins|$losses|" + (p.getString("ot", "") ?: "") + "|" + (p.getString("os", "") ?: "") + "|" + (p.getString("hist", "") ?: "")
 
     private fun resign() {
         val sg = sign(payload())
@@ -72,10 +93,14 @@ class Store(ctx: Context) {
     init {
         val saved = p.getString("sig", null)
         val cur = sign(payload())
+        val old = sign(oldPayload())
         if (saved == null) {
             resign()
+        } else if (old != null && MessageDigest.isEqual(saved.toByteArray(), old.toByteArray())) {
+            resign()
         } else if (cur != null && !MessageDigest.isEqual(saved.toByteArray(), cur.toByteArray())) {
-            p.edit().putInt("coins", 0).putInt("wins", 0).putInt("losses", 0).putString("hist", "").apply()
+            p.edit().putInt("coins", 0).putInt("wins", 0).putInt("losses", 0).putString("hist", "")
+                .putString("ot", "").putString("os", "").putInt("table", -1).putInt("skin", -1).apply()
             resign()
             tampered = true
         }
@@ -94,5 +119,48 @@ class Store(ctx: Context) {
             .putInt("losses", losses + if (won) 0 else 1)
             .commit()
         resign()
+    }
+
+    fun addCoins(n: Int) {
+        p.edit().putInt("coins", coins + n).commit()
+        resign()
+    }
+
+    fun buyTable(i: Int): Boolean {
+        val t = Tables.list[i]
+        if (t.coins <= 0 || ownsTable(i) || coins < t.coins) return false
+        val st = getSet("ot"); st.add(i)
+        p.edit().putInt("coins", coins - t.coins).putString("ot", st.joinToString(",")).commit()
+        resign()
+        return true
+    }
+
+    fun buySkin(i: Int): Boolean {
+        val t = Skins.list[i]
+        if (t.coins <= 0 || ownsSkin(i) || coins < t.coins) return false
+        val st = getSet("os"); st.add(i)
+        p.edit().putInt("coins", coins - t.coins).putString("os", st.joinToString(",")).commit()
+        resign()
+        return true
+    }
+
+    /** to be called only after a verified real-money purchase: unlock + bonus coins */
+    fun grantTable(i: Int) {
+        val st = getSet("ot"); st.add(i)
+        p.edit().putString("ot", st.joinToString(",")).putInt("coins", coins + Tables.list[i].bonus).commit()
+        resign()
+    }
+
+    fun grantSkin(i: Int) {
+        val st = getSet("os"); st.add(i)
+        p.edit().putString("os", st.joinToString(",")).putInt("coins", coins + Skins.list[i].bonus).commit()
+        resign()
+    }
+
+    fun removeLoss(): Boolean {
+        if (losses <= 0 || coins < Billing.REMOVE_LOSS_COST) return false
+        p.edit().putInt("coins", coins - Billing.REMOVE_LOSS_COST).putInt("losses", losses - 1).commit()
+        resign()
+        return true
     }
 }

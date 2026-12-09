@@ -66,11 +66,15 @@ class Sfx(ctx: Context) {
         return b.array()
     }
 
-    fun hit() { pool.play(hitId, 1f, 1f, 1, 0, 1f) }
-    fun wall() { pool.play(wallId, 0.8f, 0.8f, 1, 0, 1f) }
-    fun goal() { pool.play(goalId, 1f, 1f, 1, 0, 1f) }
+    @Volatile var soundOn = true
+    @Volatile var vibeOn = true
+
+    fun hit() { if (soundOn) pool.play(hitId, 1f, 1f, 1, 0, 1f) }
+    fun wall() { if (soundOn) pool.play(wallId, 0.8f, 0.8f, 1, 0, 1f) }
+    fun goal() { if (soundOn) pool.play(goalId, 1f, 1f, 1, 0, 1f) }
 
     fun vibrate(pattern: LongArray) {
+        if (!vibeOn) return
         try {
             val v = vib ?: return
             if (!v.hasVibrator()) return

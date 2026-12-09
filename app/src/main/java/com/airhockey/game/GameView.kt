@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -26,7 +27,9 @@ class GameView(
     private val sfx: Sfx,
     private val myName: String,
     private val oppName: String,
-    private val btMode: Boolean,
+    private val coinsWin: Int,
+    private val coinsLose: Int,
+    private val fx: Boolean,
     private val tableIdx: Int,
     private val mySkin: Int,
     private val oppSkin: Int,
@@ -42,7 +45,7 @@ class GameView(
 
     private val flip = role == GUEST
     private val me = if (flip) 1 else 0
-    private val light = Tables.list[tableIdx.coerceIn(0, Tables.list.size - 1)].light
+    private val light = if (tableIdx >= 0) Tables.list[tableIdx.coerceIn(0, Tables.list.size - 1)].light else false
     @Volatile private var running = false
     private var thread: Thread? = null
     @Volatile private var scale = 1f
@@ -177,6 +180,7 @@ class GameView(
     }
 
     private fun burst(topGoal: Boolean, color: Int) {
+        if (!fx) return
         val gy = if (topGoal) 20f else FH - 20f
         for (i in 0 until 30) {
             val ang = rnd.nextFloat() * 3.14159f
@@ -266,19 +270,88 @@ class GameView(
         return bmp
     }
 
+    private fun defaultTable(s: Float): Bitmap {
+        val w = (TW * s).toInt().coerceAtLeast(2)
+        val h = (TH * s).toInt().coerceAtLeast(2)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        cv.scale(s, s)
+        val q = Paint(Paint.ANTI_ALIAS_FLAG)
+        val m = TABLE_M
+        val cx = TW / 2; val cy = TH / 2
+        q.style = Paint.Style.FILL
+        q.shader = LinearGradient(0f, 0f, 0f, TH, 0xFF14305A.toInt(), 0xFF0A1530.toInt(), Shader.TileMode.CLAMP)
+        cv.drawRect(0f, 0f, TW, TH, q)
+        q.shader = RadialGradient(cx, cy, 260f, 0x3022D3EE, 0x0022D3EE, Shader.TileMode.CLAMP)
+        cv.drawCircle(cx, cy, 260f, q)
+        q.shader = null
+        q.style = Paint.Style.STROKE
+        q.strokeWidth = 3f; q.color = 0x6622D3EE
+        cv.drawLine(m, cy, TW - m, cy, q)
+        cv.drawCircle(cx, cy, 90f, q)
+        val cr = 150f
+        val rc = RectF()
+        rc.set(cx - cr, m - cr, cx + cr, m + cr); cv.drawArc(rc, 0f, 180f, false, q)
+        rc.set(cx - cr, TH - m - cr, cx + cr, TH - m + cr); cv.drawArc(rc, 180f, 180f, false, q)
+        q.strokeWidth = 16f; q.color = 0x3322D3EE
+        cv.drawRoundRect(m, m, TW - m, TH - m, 28f, 28f, q)
+        q.strokeWidth = 5f; q.color = 0xFF22D3EE.toInt()
+        cv.drawRoundRect(m, m, TW - m, TH - m, 28f, 28f, q)
+        val gh = GOAL_W / 2
+        q.style = Paint.Style.FILL; q.color = 0xFF0A1530.toInt()
+        cv.drawRect(cx - gh, m - 12f, cx + gh, m + 12f, q)
+        cv.drawRect(cx - gh, TH - m - 12f, cx + gh, TH - m + 12f, q)
+        q.style = Paint.Style.STROKE; q.strokeCap = Paint.Cap.ROUND
+        q.strokeWidth = 18f; q.color = 0x44F472B6
+        cv.drawLine(cx - gh, m - 8f, cx + gh, m - 8f, q)
+        q.strokeWidth = 7f; q.color = 0xFFF472B6.toInt()
+        cv.drawLine(cx - gh, m - 8f, cx + gh, m - 8f, q)
+        q.strokeWidth = 18f; q.color = 0x4422D3EE
+        cv.drawLine(cx - gh, TH - m + 8f, cx + gh, TH - m + 8f, q)
+        q.strokeWidth = 7f; q.color = 0xFF22D3EE.toInt()
+        cv.drawLine(cx - gh, TH - m + 8f, cx + gh, TH - m + 8f, q)
+        return bmp
+    }
+
+    private fun plainMallet(s: Float, lightC: Int, base: Int, dark: Int): Bitmap {
+        val r = MR * s
+        val size = (r * 3.7f).toInt().coerceAtLeast(4)
+        val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val cv = Canvas(bmp)
+        val q = Paint(Paint.ANTI_ALIAS_FLAG)
+        val x = size / 2f; val y = size / 2f
+        val rgb = base and 0x00FFFFFF
+        q.shader = RadialGradient(x, y, r * 1.8f, rgb or 0x66000000, rgb, Shader.TileMode.CLAMP)
+        cv.drawCircle(x, y, r * 1.8f, q)
+        q.shader = RadialGradient(x - r * 0.3f, y - r * 0.3f, r * 1.3f, lightC, base, Shader.TileMode.CLAMP)
+        cv.drawCircle(x, y, r, q)
+        q.shader = null
+        q.color = dark
+        cv.drawCircle(x, y, r * 0.52f, q)
+        q.shader = RadialGradient(x - r * 0.12f, y - r * 0.12f, r * 0.5f, lightC, base, Shader.TileMode.CLAMP)
+        cv.drawCircle(x, y, r * 0.4f, q)
+        return bmp
+    }
+
     private fun rebuild(s: Float) {
-        if (tableSrc == null) {
-            tableSrc = try {
-                context.assets.open("tables/t$tableIdx.jpg").use { BitmapFactory.decodeStream(it) }
-            } catch (ex: Exception) { null }
+        if (tableIdx >= 0) {
+            if (tableSrc == null) {
+                tableSrc = try {
+                    context.assets.open("tables/t$tableIdx.jpg").use { BitmapFactory.decodeStream(it) }
+                } catch (ex: Exception) { null }
+            }
+            val src = tableSrc
+            tableBmp = if (src != null)
+                Bitmap.createScaledBitmap(src, (TW * s).toInt().coerceAtLeast(2), (TH * s).toInt().coerceAtLeast(2), true)
+            else null
+        } else {
+            tableBmp = defaultTable(s)
         }
-        val src = tableSrc
-        tableBmp = if (src != null)
-            Bitmap.createScaledBitmap(src, (TW * s).toInt().coerceAtLeast(2), (TH * s).toInt().coerceAtLeast(2), true)
-        else null
         puckBmp = puckSprite(s)
-        meBmp = skinSprite(mySkin, s, 0xFF22D3EE.toInt())
-        oppBmp = skinSprite(oppSkin, s, 0xFFF472B6.toInt())
+        meBmp = if (mySkin >= 0) skinSprite(mySkin, s, 0xFF22D3EE.toInt())
+        else plainMallet(s, 0xFFA5F3FC.toInt(), 0xFF22D3EE.toInt(), 0xFF0E7490.toInt())
+        oppBmp = if (oppSkin >= 0) skinSprite(oppSkin, s, 0xFFF472B6.toInt())
+        else plainMallet(s, 0xFFFBCFE8.toInt(), 0xFFF472B6.toInt(), 0xFF9D2F68.toInt())
     }
 
     private fun sprite(c: Canvas, b: Bitmap?, fx: Float, fy: Float) {
@@ -346,7 +419,7 @@ class GameView(
         c.drawText("${e.pts[me]}", cx, T + FH * s * 0.75f + 66f * s, p)
 
         val trc = if (light) 0x00334155 else 0x00FFFFFF
-        for (i in 9 downTo 1) {
+        if (fx) for (i in 9 downTo 1) {
             val a = ((1f - i / 10f) * 70f).toInt()
             p.color = (a shl 24) or trc
             c.drawCircle(X(trX[i]), Y(trY[i]), PR * s * (1f - i * 0.07f), p)
@@ -383,7 +456,7 @@ class GameView(
             Engine.OVER -> listOfNotNull(
                 if (won) winText else loseText,
                 "برنده: ${nameOf(if (won) me else 1 - me)}", "ست‌ها: ${e.sets[me]} - ${e.sets[1 - me]}",
-                if (btMode) (if (won) "🪙 +5 سکه" else "🪙 +1 سکه") else null,
+                (if (won) coinsWin else coinsLose).let { g -> if (g > 0) "🪙 +$g سکه" else null },
                 "برای بازگشت لمس کنید"
             )
             else -> if (e.timed && e.timeLeft <= 0f) listOf("گل طلایی!") else emptyList()

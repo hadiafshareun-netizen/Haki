@@ -6,7 +6,7 @@ on:
 permissions:
   contents: write
 env:
-  APP_BASE: "2.1"
+  APP_BASE: "2.3"
   KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
   KS_PASS: ${{ secrets.KS_PASS }}
 jobs:

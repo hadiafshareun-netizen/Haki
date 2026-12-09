@@ -8,7 +8,7 @@ plugins {
 
 // versionCode increases on every GitHub build -> new APK installs over the old one (no uninstall)
 val vc = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-val appBase = System.getenv("APP_BASE") ?: "2.1"
+val appBase = System.getenv("APP_BASE") ?: "2.3"
 val ksPass = System.getenv("KS_PASS")?.takeIf { it.isNotEmpty() } ?: "airhockey-ks-2026"
 
 // fingerprint of our signing certificate; the app refuses to run if it is re-signed by someone else
@@ -28,7 +28,9 @@ android {
         targetSdk = 34
         versionCode = vc
         versionName = "$appBase.$vc"
-        buildConfigField("String", "CERT_SHA256", "\"${certHash()}\"")
+        val ch = certHash()
+        buildConfigField("String", "CERT_A", "\"${ch.take(32)}\"")
+        buildConfigField("String", "CERT_B", "\"${ch.drop(32)}\"")
     }
     signingConfigs {
         create("release") {

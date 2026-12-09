@@ -53,15 +53,17 @@ class Link(private val socket: BluetoothSocket) {
 
     fun markReady() { ready = true }
 
+    private fun decodeSkin(v: Int): Int = if (v == 0) -1 else (v - 1).coerceIn(0, Skins.list.size - 1)
+
     private fun sameCode(a: String, b: String): Boolean = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
 
     /** host: returns (guest name, guest skin); throws if the join code is wrong */
     fun hostHandshake(my: String, skin: Int, code: String): Pair<String, Int> {
         val o = DataOutputStream(outS)
-        o.writeByte(1); o.writeInt(MAGIC); o.writeByte(VER); o.writeUTF(my); o.writeByte(skin); o.flush()
+        o.writeByte(1); o.writeInt(MAGIC); o.writeByte(VER); o.writeUTF(my); o.writeByte(skin + 1); o.flush()
         if (inp.readUnsignedByte() != 2 || inp.readInt() != MAGIC) throw IOException("bad hello")
         val name = clean(inp.readUTF())
-        val sk = inp.readUnsignedByte().coerceIn(0, Skins.list.size - 1)
+        val sk = decodeSkin(inp.readUnsignedByte())
         val c = inp.readUTF()
         if (c.length > 12 || !sameCode(c, code)) throw IOException("bad code")
         return Pair(name, sk)
@@ -70,9 +72,9 @@ class Link(private val socket: BluetoothSocket) {
     fun guestHandshake(my: String, skin: Int, code: String): Pair<String, Int> {
         if (inp.readUnsignedByte() != 1 || inp.readInt() != MAGIC || inp.readUnsignedByte() != VER) throw IOException("bad hello")
         val name = clean(inp.readUTF())
-        val sk = inp.readUnsignedByte().coerceIn(0, Skins.list.size - 1)
+        val sk = decodeSkin(inp.readUnsignedByte())
         val o = DataOutputStream(outS)
-        o.writeByte(2); o.writeInt(MAGIC); o.writeUTF(my); o.writeByte(skin); o.writeUTF(code); o.flush()
+        o.writeByte(2); o.writeInt(MAGIC); o.writeUTF(my); o.writeByte(skin + 1); o.writeUTF(code); o.flush()
         return Pair(name, sk)
     }
 
