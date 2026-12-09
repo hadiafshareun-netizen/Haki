@@ -114,6 +114,7 @@ class GameView(
     }
 
     private fun loop() {
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) } catch (ex: Exception) { }
         var last = System.nanoTime()
         while (running) {
             val now = System.nanoTime()
@@ -138,7 +139,7 @@ class GameView(
             handle(ev)
             if (l != null) {
                 val nowN = System.nanoTime()
-                if (nowN - lastSend >= 20_000_000L) {
+                if (nowN - lastSend >= 14_000_000L) {
                     val pend = e.evAccum
                     if (l.sendState(e, pend)) { e.evAccum = e.evAccum and pend.inv(); lastSend = nowN }
                 }
@@ -153,7 +154,7 @@ class GameView(
             }
             handle(l.takeEvents())
             val nowN = System.nanoTime()
-            if (nowN - lastSend >= 20_000_000L) { lastSend = nowN; l.sendInput(tx, ty) }
+            if (nowN - lastSend >= 14_000_000L) { lastSend = nowN; l.sendInput(tx, ty) }
             if (l.closed && e.phase != Engine.OVER) { lost(); return }
         }
         val ph = e.phase

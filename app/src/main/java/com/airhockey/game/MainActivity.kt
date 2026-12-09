@@ -13,7 +13,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.graphics.BitmapFactory
@@ -21,7 +20,6 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
-import android.os.Debug
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -98,16 +96,8 @@ class MainActivity : Activity() {
         if (store.tampered) toast("اطلاعات امتیاز از بیرون دستکاری شده بود و صفر شد")
     }
 
-    /** signature + anti-debug checks; also repeated before a game and on resume so removing one call is not enough */
-    private fun integrityOk(): Boolean {
-        if (!certOk()) return false
-        return try {
-            (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) == 0 &&
-                !Debug.isDebuggerConnected() && !Debug.waitingForDebugger()
-        } catch (ex: Exception) {
-            true
-        }
-    }
+    /** only the signature check is kept (anti-debug tricks look like malware to some scanners) */
+    private fun integrityOk(): Boolean = certOk()
 
     override fun onResume() {
         super.onResume()
@@ -315,6 +305,7 @@ class MainActivity : Activity() {
             name,
             card("🤖", "بازی با ربات", "سه سطح؛ با برد سکه بگیر", C_CYAN, C_BLUE) { robotSetup(nm()) },
             card("📲", "بازی دو نفره با بلوتوث", "بدون اینترنت، با بارکد یا لیست دستگاه", C_PINK, C_VIOLET) { btMenu(nm()) },
+            card("🪙", "خرید سکه", "۱,۰۰۰ سکه ۱۰,۰۰۰ تومان؛ ۲,۵۰۰ سکه ۲۰,۰۰۰ تومان", C_GOLD, C_ORANGE) { nm(); showCoinShop() },
             card("🎨", "انتخاب میز", "میزها را با سکه یا کافه‌بازار بگیر", C_GREEN, C_TEAL) { nm(); showTables() },
             card("🥏", "انتخاب دسته", "${Skins.list.size} دسته‌ی شماره‌دار", C_VIOLET, C_BLUE) { nm(); showSkins() },
             card("📊", "امتیازها و تاریخچه", "فقط بازی‌های بلوتوثی ثبت می‌شود", C_AMBER, C_ORANGE) { nm(); showStats() },
@@ -441,6 +432,22 @@ class MainActivity : Activity() {
             val t = Skins.list[i]
             v.add(shopCard("mallets/m$i.png", 72, 72, t.name, priceText(t.coins, t.toman, t.bonus),
                 store.ownsSkin(i), store.skin == i) { skinClick(i) })
+        }
+        v.add(ghostButton("🪙 خرید سکه") { showCoinShop() })
+        v.add(ghostButton("بازگشت") { showMenu() })
+        setScreen(v)
+    }
+
+    private fun showCoinShop() {
+        inMenu = false
+        val v = ArrayList<View>()
+        v.add(label("🪙 خرید سکه", 28f, C_WHITE, bold = true, center = true))
+        v.add(label("سکه‌ی تو: ${store.coins} 🪙", 15f, C_GOLD, bold = true, center = true))
+        v.add(label("هر چند بار که بخواهی می‌توانی بخری", 14f, C_MUTED, center = true))
+        for (p in CoinPacks.list) {
+            v.add(card("🪙", "%,d سکه".format(p.coins), "%,d تومان".format(p.toman), C_GOLD, C_ORANGE) {
+                paidInfo(Billing.coinsId(p.coins))
+            })
         }
         v.add(ghostButton("بازگشت") { showMenu() })
         setScreen(v)
@@ -581,7 +588,7 @@ class MainActivity : Activity() {
             showWaiting("در انتظار بازیکن دوم…\nگوشی دوم «پیوستن با اسکن بارکد» را بزند، یا از لیست دستگاه‌ها وصل شود و این کد را وارد کند.\n\nنام بلوتوث: $devName", extra)
             try {
                 startActivity(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
-                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120))
+                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 60))
             } catch (ex: Exception) { }
             startAccept(ad, my, listOf(APP_UUID, session), code)
         }

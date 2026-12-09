@@ -216,7 +216,7 @@ class Engine(val timed: Boolean, val setSeconds: Int, val aiLevel: Int) {
 
     /** guest side: follow host state with prediction + smoothing (independent of packet rate) */
     fun apply(s: Snap, age: Float, dt: Float) {
-        val k = 1f - exp(-dt * 22f)
+        val k = 1f - exp(-dt * 30f)
         fun sm(c: Float, t: Float) = if (abs(t - c) > 160f) t else c + (t - c) * k
         px = sm(px, s.px + s.pvx * age); py = sm(py, s.py + s.pvy * age)
         m0x = sm(m0x, s.m0x + s.m0vx * age); m0y = sm(m0y, s.m0y + s.m0vy * age)

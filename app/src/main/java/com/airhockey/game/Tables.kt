@@ -45,4 +45,12 @@ object Billing {
     const val REMOVE_LOSS_COST = 25
     fun tableId(i: Int) = "table_$i"
     fun skinId(i: Int) = "skin_$i"
+    fun coinsId(n: Int) = "coins_$n"
+}
+
+/** consumable coin packs: can be bought any number of times */
+class CoinPack(val coins: Int, val toman: Int)
+
+object CoinPacks {
+    val list = listOf(CoinPack(1000, 10000), CoinPack(2500, 20000))
 }

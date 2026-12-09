@@ -93,6 +93,7 @@ class Link(private val socket: BluetoothSocket) {
 
     fun startReader(isHost: Boolean) {
         Thread {
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY) } catch (ex: Exception) { }
             try {
                 while (!closed) {
                     when (inp.readUnsignedByte()) {
@@ -134,7 +135,7 @@ class Link(private val socket: BluetoothSocket) {
     fun takeEvents(): Int = synchronized(lock) { val v = evs; evs = 0; v }
 
     private fun submit(buf: ByteArray): Boolean {
-        if (closed || pending.get() > 3) return false
+        if (closed || pending.get() >= 2) return false
         pending.incrementAndGet()
         try {
             exec.execute {
