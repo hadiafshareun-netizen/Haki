@@ -24,7 +24,7 @@ jobs:
           gradle-version: 8.5
       - name: Use the secret signing key if configured
         if: env.KEYSTORE_B64 != ''
-        run: echo "$KEYSTORE_B64" | base64 -d > keystore/airhockey.jks
+        run: mkdir -p keystore && echo "$KEYSTORE_B64" | base64 -d > keystore/airhockey.jks
       - name: Check signing key
         run: |
           if [ ! -f keystore/airhockey.jks ]; then
