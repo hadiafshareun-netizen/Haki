@@ -8,7 +8,7 @@ plugins {
 
 // versionCode increases on every GitHub build -> new APK installs over the old one (no uninstall)
 val vc = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-val appBase = System.getenv("APP_BASE") ?: "2.4"
+val appBase = System.getenv("APP_BASE") ?: "3.0"
 val ksPass = System.getenv("KS_PASS")?.takeIf { it.isNotEmpty() } ?: "airhockey-ks-2026"
 
 // fingerprint of our signing certificate; the app refuses to run if it is re-signed by someone else
@@ -29,6 +29,8 @@ android {
         versionCode = vc
         versionName = "$appBase.$vc"
         val ch = certHash()
+        val rsa = (System.getenv("BAZAAR_RSA") ?: "").filter { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
+        buildConfigField("String", "BAZAAR_RSA", "\"$rsa\"")
         buildConfigField("String", "CERT_A", "\"${ch.take(32)}\"")
         buildConfigField("String", "CERT_B", "\"${ch.drop(32)}\"")
     }
@@ -63,5 +65,7 @@ android {
 
 dependencies {
     implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.activity:activity-ktx:1.8.2")
+    implementation("com.github.cafebazaar.Poolakey:poolakey:2.2.0")
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
 }

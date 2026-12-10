@@ -163,4 +163,17 @@ class Store(ctx: Context) {
         resign()
         return true
     }
+
+    /** unlock without bonus coins (used when restoring old purchases) */
+    fun restoreTable(i: Int) {
+        val s2 = getSet("ot"); s2.add(i)
+        p.edit().putString("ot", s2.joinToString(",")).commit()
+        resign()
+    }
+
+    fun restoreSkin(i: Int) {
+        val s2 = getSet("os"); s2.add(i)
+        p.edit().putString("os", s2.joinToString(",")).commit()
+        resign()
+    }
 }

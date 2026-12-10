@@ -2,7 +2,7 @@ package com.airhockey.game
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.app.AlertDialog
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 @Suppress("DEPRECATION")
 @SuppressLint("MissingPermission")
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private val C_WHITE = Color.WHITE
     private val C_MUTED = 0xFFB6C2E2.toInt()
     private val C_CYAN = 0xFF22D3EE.toInt()
@@ -69,6 +69,8 @@ class MainActivity : Activity() {
 
     private lateinit var store: Store
     private lateinit var sfx: Sfx
+    private lateinit var pay: Pay
+    private var lastShop: (() -> Unit)? = null
     private val ui = Handler(Looper.getMainLooper())
     private var game: GameView? = null
     private var link: Link? = null
@@ -90,6 +92,7 @@ class MainActivity : Activity() {
         }
         store = Store(this)
         sfx = Sfx(this)
+        pay = Pay(this, store)
         sfx.soundOn = store.soundOn
         sfx.vibeOn = store.vibeOn
         showMenu()
@@ -106,6 +109,11 @@ class MainActivity : Activity() {
 
     /** the APK must be signed with our own key (blocks re-packaged / modified copies) */
     private fun certOk(): Boolean {
+        try {
+            val installer = if (Build.VERSION.SDK_INT >= 30) packageManager.getInstallSourceInfo(packageName).installingPackageName
+            else packageManager.getInstallerPackageName(packageName)
+            if (installer == "com.farsitel.bazaar") return true
+        } catch (ex: Exception) { }
         val expected = BuildConfig.CERT_A + BuildConfig.CERT_B
         if (expected.isEmpty()) return true
         return try {
@@ -380,8 +388,9 @@ class MainActivity : Activity() {
     }
 
     private fun paidInfo(id: String) {
-        // Cafe Bazaar billing is not connected yet (needs the app published on Bazaar + product ids: $id)
-        toast("خرید با کافه‌بازار به‌زودی فعال می‌شود")
+        if (!pay.available()) { toast("پرداخت هنوز راه‌اندازی نشده است"); return }
+        toast("در حال اتصال به کافه‌بازار…")
+        pay.buy(id) { ok, msg -> runOnUiThread { toast(msg); if (ok) lastShop?.invoke() } }
     }
 
     private fun tableClick(i: Int) {
@@ -408,6 +417,7 @@ class MainActivity : Activity() {
 
     private fun showTables() {
         inMenu = false
+        lastShop = { showTables() }
         val v = ArrayList<View>()
         v.add(label("🎨 انتخاب میز", 28f, C_WHITE, bold = true, center = true))
         v.add(label("سکه‌ی تو: ${store.coins} 🪙", 15f, C_GOLD, bold = true, center = true))
@@ -424,6 +434,7 @@ class MainActivity : Activity() {
 
     private fun showSkins() {
         inMenu = false
+        lastShop = { showSkins() }
         val v = ArrayList<View>()
         v.add(label("🥏 انتخاب دسته", 28f, C_WHITE, bold = true, center = true))
         v.add(label("سکه‌ی تو: ${store.coins} 🪙", 15f, C_GOLD, bold = true, center = true))
@@ -440,6 +451,7 @@ class MainActivity : Activity() {
 
     private fun showCoinShop() {
         inMenu = false
+        lastShop = { showCoinShop() }
         val v = ArrayList<View>()
         v.add(label("🪙 خرید سکه", 28f, C_WHITE, bold = true, center = true))
         v.add(label("سکه‌ی تو: ${store.coins} 🪙", 15f, C_GOLD, bold = true, center = true))
@@ -449,6 +461,7 @@ class MainActivity : Activity() {
                 paidInfo(Billing.coinsId(p.coins))
             })
         }
+        v.add(ghostButton("🔄 بازیابی خریدها") { pay.restore { m -> runOnUiThread { toast(m); showCoinShop() } } })
         v.add(ghostButton("بازگشت") { showMenu() })
         setScreen(v)
     }
@@ -466,6 +479,9 @@ class MainActivity : Activity() {
             toggle("🔊", "صدای بازی", store.soundOn) { store.soundOn = it; sfx.soundOn = it },
             toggle("📳", "ویبره", store.vibeOn) { store.vibeOn = it; sfx.vibeOn = it },
             toggle("✨", "جلوه‌ها (دنباله‌ی توپ و جرقه‌ی گل)", store.fxOn) { store.fxOn = it },
+            card("🔄", "بازیابی خریدها", "بعد از نصب دوباره یا عوض کردن گوشی", C_VIOLET, C_BLUE) {
+                pay.restore { m -> runOnUiThread { toast(m) } }
+            },
             ghostButton("بازگشت") { showMenu() }
         ))
     }
@@ -889,5 +905,6 @@ class MainActivity : Activity() {
         game?.stop()
         link?.close()
         if (::sfx.isInitialized) sfx.release()
+        if (::pay.isInitialized) pay.close()
     }
 }

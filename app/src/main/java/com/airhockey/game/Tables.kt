@@ -41,7 +41,8 @@ object Skins {
 
 /** Real-money purchases (Cafe Bazaar) are not connected yet; these are the product ids to define in the Bazaar panel. */
 object Billing {
-    const val ENABLED = false
+    /** Bazaar public RSA key, injected at build time from the BAZAAR_RSA secret */
+    val RSA_KEY: String = BuildConfig.BAZAAR_RSA
     const val REMOVE_LOSS_COST = 25
     fun tableId(i: Int) = "table_$i"
     fun skinId(i: Int) = "skin_$i"

@@ -6,7 +6,8 @@ on:
 permissions:
   contents: write
 env:
-  APP_BASE: "2.4"
+  APP_BASE: "3.0"
+  BAZAAR_RSA: ${{ secrets.BAZAAR_RSA }}
   KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
   KS_PASS: ${{ secrets.KS_PASS }}
 jobs:
@@ -24,6 +25,8 @@ jobs:
       - name: Use the secret signing key (if configured)
         if: env.KEYSTORE_B64 != ''
         run: echo "$KEYSTORE_B64" | base64 -d > keystore/airhockey.jks
+      - name: Check signing key
+        run: test -f keystore/airhockey.jks || { echo "No signing key: set the KEYSTORE_B64 and KS_PASS secrets"; exit 1; }
       - run: gradle assembleRelease --no-daemon
       - name: Name APK with version
         run: |
