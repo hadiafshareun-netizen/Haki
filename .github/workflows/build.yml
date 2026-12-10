@@ -22,11 +22,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v3
         with:
           gradle-version: 8.5
-      - name: Use the secret signing key (if configured)
+      - name: Use the secret signing key if configured
         if: env.KEYSTORE_B64 != ''
         run: echo "$KEYSTORE_B64" | base64 -d > keystore/airhockey.jks
       - name: Check signing key
-        run: test -f keystore/airhockey.jks || { echo "No signing key: set the KEYSTORE_B64 and KS_PASS secrets"; exit 1; }
+        run: |
+          if [ ! -f keystore/airhockey.jks ]; then
+            echo "No signing key. Set the KEYSTORE_B64 and KS_PASS secrets."
+            exit 1
+          fi
       - run: gradle assembleRelease --no-daemon
       - name: Name APK with version
         run: |
@@ -41,4 +45,4 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v$V" "AirHockey-v$V.apk" --target "${{ github.sha }}" --title "ایر هاکی بلوتوثی v$V" --notes-file CHANGELOG.md
+        run: gh release create "v$V" "AirHockey-v$V.apk" --target "${{ github.sha }}" --title "Air Hockey v$V" --notes-file CHANGELOG.md
