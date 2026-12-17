@@ -313,7 +313,7 @@ class MainActivity : ComponentActivity() {
             name,
             card("🤖", "بازی با ربات", "سه سطح؛ با برد سکه بگیر", C_CYAN, C_BLUE) { robotSetup(nm()) },
             card("📲", "بازی دو نفره با بلوتوث", "بدون اینترنت، با بارکد یا لیست دستگاه", C_PINK, C_VIOLET) { btMenu(nm()) },
-            card("🪙", "خرید سکه", C_GOLD, C_ORANGE) { nm(); showCoinShop() },
+            card("🪙", "خرید سکه", "", C_GOLD, C_ORANGE) { nm(); showCoinShop() }
             card("🎨", "انتخاب میز", "میزها را با سکه یا کافه‌بازار بگیر", C_GREEN, C_TEAL) { nm(); showTables() },
             card("🥏", "انتخاب دسته", "${Skins.list.size}دسته بازی", C_VIOLET, C_BLUE) { nm(); showSkins() },
             card("📊", "امتیازها و تاریخچه", "فقط بازی‌های بلوتوثی ثبت می‌شود", C_AMBER, C_ORANGE) { nm(); showStats() },
